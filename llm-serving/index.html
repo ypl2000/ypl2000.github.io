@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="LLM Serving 系列学习笔记的架构知识地图：推理框架全流程、每层重难点与相关知识。个人学习使用，笔记原文转载。">
+<meta name="color-scheme" content="light">
 <title>LLM Serving 系列 · 推理框架架构总览</title>
 <style>
 :root{--line:#e5e7eb;--text:#1f2328;--muted:#6b7280;--accent:#0f766e;--teal:#0891b2;
@@ -12,7 +13,7 @@
 html{scroll-behavior:smooth}
 body{margin:0;background:#f3f4f6;color:var(--text);
  font-family:-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",Roboto,sans-serif;
- font-size:16px;line-height:1.85}
+ font-size:1rem;line-height:1.9}
 .wrap{max-width:1020px;margin:0 auto;padding:0 22px}
 a{color:var(--teal)}
 /* 顶栏 */
@@ -25,7 +26,7 @@ a{color:var(--teal)}
 .topbar nav a:hover{color:var(--accent)}
 /* 头图 */
 .hero{background:linear-gradient(135deg,#0f172a,#134e4a 90%);color:#e6edf6;padding:52px 0 46px}
-.hero h1{margin:0 0 12px;font-size:29px;letter-spacing:.5px}
+.hero h1{margin:0 0 .75rem;font-size:1.875rem;letter-spacing:.5px}
 .hero p{margin:0 0 16px;color:#b8c7d9;font-size:15px;max-width:760px}
 .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px}
 .legend span{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);
@@ -47,7 +48,7 @@ a{color:var(--teal)}
  border-radius:6px;color:#fff;font-size:12.5px;font-weight:700;padding:0 7px;letter-spacing:.3px}
 .node b{font-size:15.5px}
 .node i{display:block;font-style:normal;font-size:13px;color:var(--muted);line-height:1.6}
-.node em{display:block;font-style:normal;font-size:12px;color:#94a3b8;margin-top:4px}
+.node em{display:block;font-style:normal;font-size:.75rem;color:#64748b;margin-top:4px}
 .c-slate{background:var(--slate)}.c-teal{background:var(--accent)}.c-amber{background:var(--amber)}
 .c-violet{background:var(--violet)}.c-cyan{background:var(--cyan)}.c-rose{background:var(--rose)}.c-blue{background:var(--blue)}
 .bl-slate{border-left-color:var(--slate)}.bl-teal{border-left-color:var(--accent)}.bl-amber{border-left-color:var(--amber)}
@@ -62,7 +63,7 @@ a{color:var(--teal)}
  border-radius:12px;padding:12px 12px 10px;text-decoration:none;color:var(--text);text-align:center;cursor:pointer;
  box-shadow:0 1px 3px rgba(15,23,42,.05);transition:transform .15s,box-shadow .15s;display:flex;flex-direction:column;justify-content:flex-start}
 .fnode:hover{transform:translateY(-2px);box-shadow:0 5px 16px rgba(15,23,42,.11)}
-.fnode .step{font-size:11.5px;color:#94a3b8;letter-spacing:.5px;margin-bottom:4px}
+.fnode .step{font-size:.719rem;color:#64748b;letter-spacing:.5px;margin-bottom:4px}
 .fnode b{font-size:14.5px;line-height:1.45}
 .fnode i{font-style:normal;font-size:12px;color:var(--muted);line-height:1.55;margin-top:4px}
 .fnode .src{margin-top:auto;padding-top:8px;font-size:11px;color:var(--accent);font-weight:600}

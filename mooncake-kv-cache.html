@@ -3,27 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <meta name="author" content="ypl2000">
 <meta name="description" content="Mooncake KV Cache 解耦架构技术全景：从 Kimi 的 Prefill / Decode 解耦，到 vLLM-Ascend 上的 Store、Transfer Engine 与 Conductor 三件套，含昇腾传输路径、部署配置、典型故障与国内八家大厂的采用边界。">
 <title>Mooncake · KV Cache 解耦架构技术全景</title>
 <style>
 :root{
-  --bg:#04070c;
-  --bg-1:#070d15;
-  --bg-2:#0a121c;
-  --ink:#e8f0f8;
-  --ink-2:#c2d1e0;
-  --dim:#8098af;
-  --dim-2:#5f7a92;
-  --line:rgba(126,168,206,.16);
-  --line-2:rgba(126,168,206,.09);
-  --cy:#3ee0f0;   --cy-l:#9ff4ff;
-  --am:#ffb454;   --am-l:#ffd39a;
-  --gr:#2fe3a5;   --gr-l:#7fe0c4;
-  --vi:#a98bfa;   --vi-l:#cbb8ff;
-  --ro:#ff6482;   --ro-l:#ff9aab;
-  --bl:#5b8cff;   --bl-l:#a9c4ff;
+  --bg:#f3f4f6;
+  --bg-1:#ffffff;
+  --bg-2:#f8fafc;
+  --ink:#0f172a;
+  --ink-2:#1f2328;
+  --dim:#475569;
+  --dim-2:#64748b;
+  --line:rgba(15,23,42,.16);
+  --line-2:rgba(15,23,42,.09);
+  --cy:#0891b2;   --cy-l:#0e7490;
+  --am:#d97706;   --am-l:#b45309;
+  --gr:#059669;   --gr-l:#047857;
+  --vi:#7c3aed;   --vi-l:#6d28d9;
+  --ro:#e11d48;   --ro-l:#be123c;
+  --bl:#2563eb;   --bl-l:#1d4ed8;
   --mono:"Cascadia Mono","JetBrains Mono",Consolas,"SFMono-Regular",ui-monospace,Menlo,monospace;
   --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
   --ease:cubic-bezier(.2,.7,.2,1);
@@ -33,13 +33,13 @@ html{scroll-behavior:smooth;scroll-padding-top:64px}
 body{
   margin:0;
   background:
-    radial-gradient(1100px 700px at 12% -8%,rgba(62,224,240,.075),transparent 60%),
-    radial-gradient(900px 620px at 88% -2%,rgba(91,140,255,.06),transparent 55%),
+    radial-gradient(1100px 700px at 12% -8%,rgba(8,145,178,.06),transparent 60%),
+    radial-gradient(900px 620px at 88% -2%,rgba(37,99,235,.04),transparent 55%),
     var(--bg);
   color:var(--ink-2);
   font-family:var(--sans);
-  font-size:15px;
-  line-height:1.75;
+  font-size:1rem;
+  line-height:1.8;
   -webkit-font-smoothing:antialiased;
   text-rendering:optimizeLegibility;
   overflow-x:hidden;
@@ -47,86 +47,86 @@ body{
 body::before{
   content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
   background-image:
-    linear-gradient(rgba(126,168,206,.032) 1px,transparent 1px),
-    linear-gradient(90deg,rgba(126,168,206,.032) 1px,transparent 1px);
+    linear-gradient(rgba(15,23,42,.028) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(15,23,42,.028) 1px,transparent 1px);
   background-size:64px 64px;
   -webkit-mask-image:radial-gradient(ellipse at 50% 0%,#000 0%,transparent 72%);
           mask-image:radial-gradient(ellipse at 50% 0%,#000 0%,transparent 72%);
 }
-::selection{background:rgba(62,224,240,.22);color:#fff}
+::selection{background:rgba(8,145,178,.15)}
 a{color:inherit;text-decoration:none}
 b,strong{color:var(--ink);font-weight:600}
 em{font-style:normal}
-.wrap{width:min(1180px,100% - 48px);margin:0 auto;position:relative;z-index:1}
+.wrap{width:min(1060px,100% - 48px);margin:0 auto;position:relative;z-index:1}
 
 .site-nav{display:flex;align-items:center;gap:12px;padding-bottom:20px;
-  font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;color:var(--dim-2)}
-.site-home{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;
+  font-family:var(--mono);font-size:.656rem;letter-spacing:.08em;color:var(--dim-2)}
+.site-home{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;white-space:nowrap;
   border:1px solid var(--line);border-radius:2px;color:var(--dim);
   transition:color .18s,border-color .18s,background .18s}
-.site-home:hover{color:var(--cy-l);border-color:rgba(62,224,240,.35);background:rgba(62,224,240,.06)}
+.site-home:hover{color:var(--cy-l);border-color:rgba(8,145,178,.35);background:rgba(8,145,178,.06)}
 .site-series{margin-left:auto;letter-spacing:.12em}
-@media (max-width:640px){.site-series{font-size:8px;letter-spacing:.04em}}
+@media (max-width:640px){.site-series{font-size:.719rem;letter-spacing:.04em}}
 
 /* ============ HERO ============ */
 .hero{position:relative;padding:30px 0 0;overflow:hidden}
 .hero::after{
   content:"";position:absolute;right:-180px;top:-260px;width:760px;height:760px;border-radius:50%;
-  background:radial-gradient(circle,rgba(62,224,240,.10),rgba(62,224,240,0) 65%);
+  background:radial-gradient(circle,rgba(8,145,178,.10),rgba(8,145,178,0) 65%);
   pointer-events:none;
 }
 .mast{display:flex;justify-content:space-between;align-items:flex-start;gap:28px;padding-bottom:26px;border-bottom:1px solid var(--line-2)}
 .brand{display:flex;align-items:center;gap:14px}
 .logo{
   width:46px;height:46px;flex:0 0 46px;display:grid;place-items:center;
-  border:1px solid rgba(62,224,240,.38);border-radius:2px;
+  border:1px solid rgba(8,145,178,.38);border-radius:2px;
   font-family:var(--mono);font-size:20px;color:var(--cy-l);
-  background:linear-gradient(145deg,rgba(62,224,240,.14),rgba(62,224,240,.015));
-  box-shadow:inset 0 0 26px rgba(62,224,240,.10),0 0 22px rgba(62,224,240,.07);
+  background:linear-gradient(145deg,rgba(8,145,178,.14),rgba(8,145,178,.015));
+  box-shadow:inset 0 0 26px rgba(8,145,178,.10),0 0 22px rgba(8,145,178,.07);
 }
 .brand-name{font-family:var(--mono);font-size:13px;letter-spacing:.34em;color:var(--ink);line-height:1.2}
 .brand-sub{font-size:11px;color:var(--dim);letter-spacing:.05em;margin-top:5px}
-.mast-meta{text-align:right;font-family:var(--mono);font-size:9.5px;line-height:2.1;color:var(--dim-2);letter-spacing:.08em;white-space:nowrap}
+.mast-meta{text-align:right;font-family:var(--mono);font-size:.656rem;line-height:2.1;color:var(--dim-2);letter-spacing:.08em;white-space:nowrap}
 .mast-meta b{display:block;color:var(--dim);font-weight:500;letter-spacing:.18em;margin-bottom:2px}
 .hero-grid{display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:52px;align-items:start;padding:58px 0 34px}
-.eyebrow-line{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:9.5px;letter-spacing:.24em;color:var(--dim-2)}
+.eyebrow-line{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:.656rem;letter-spacing:.24em;color:var(--dim-2)}
 .eyebrow-line .idx{
-  font-size:9px;letter-spacing:.1em;color:var(--cy-l);border:1px solid rgba(62,224,240,.32);
-  background:rgba(62,224,240,.07);padding:2px 6px;border-radius:2px;
+  font-size:.688rem;letter-spacing:.1em;color:var(--cy-l);border:1px solid rgba(8,145,178,.32);
+  background:rgba(8,145,178,.07);padding:2px 6px;border-radius:2px;
 }
-.eyebrow-line::after{content:"";height:1px;flex:1;max-width:90px;background:linear-gradient(90deg,rgba(62,224,240,.55),transparent)}
+.eyebrow-line::after{content:"";height:1px;flex:1;max-width:90px;background:linear-gradient(90deg,rgba(8,145,178,.55),transparent)}
 .hero h1{
-  margin:22px 0 20px;font-size:clamp(32px,4.6vw,58px);line-height:1.22;font-weight:600;
+  margin:22px 0 20px;font-size:clamp(30px,3.6vw,44px);line-height:1.22;font-weight:600;
   letter-spacing:-.015em;color:var(--ink);
 }
 .hero h1 em{
   color:var(--cy-l);
-  text-shadow:0 0 46px rgba(62,224,240,.28);
+  
 }
-.hero-lede{font-size:15px;line-height:2;color:var(--dim);max-width:660px;margin:0}
+.hero-lede{font-size:1rem;line-height:2;color:var(--dim);max-width:660px;margin:0}
 .hero-lede b{color:var(--ink-2);font-weight:500}
 .nowrap{white-space:nowrap}
 .contents{
-  border:1px solid var(--line);background:rgba(7,13,21,.62);backdrop-filter:blur(8px);
+  border:1px solid var(--line);background:rgba(255,255,255,.78);backdrop-filter:blur(8px);
   border-radius:2px;
 }
 .contents-h{
   display:flex;justify-content:space-between;align-items:center;gap:10px;
   padding:12px 16px;border-bottom:1px solid var(--line);
-  font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--dim);
+  font-family:var(--mono);font-size:.688rem;letter-spacing:.2em;color:var(--dim);
 }
 .contents-h span{color:var(--dim-2);letter-spacing:.12em}
 .c-part{
-  font-family:var(--mono);font-size:8.5px;letter-spacing:.16em;color:var(--cy);
+  font-family:var(--mono);font-size:.656rem;letter-spacing:.16em;color:var(--cy);
   padding:13px 16px 4px;opacity:.82;
 }
 .contents a{
   display:flex;align-items:baseline;gap:10px;padding:5px 16px;
-  font-size:12px;color:var(--dim);border-left:1px solid transparent;
+  font-size:.813rem;color:var(--dim);border-left:1px solid transparent;
   transition:color .18s,background .18s,border-color .18s;
 }
-.contents a .c-n{font-family:var(--mono);font-size:8.5px;color:var(--dim-2);letter-spacing:.06em;min-width:15px}
-.contents a:hover{color:var(--cy-l);background:rgba(62,224,240,.045);border-left-color:var(--cy)}
+.contents a .c-n{font-family:var(--mono);font-size:.656rem;color:var(--dim-2);letter-spacing:.06em;min-width:15px}
+.contents a:hover{color:var(--cy-l);background:rgba(8,145,178,.045);border-left-color:var(--cy)}
 .contents a:hover .c-n{color:var(--cy)}
 
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:22px}
@@ -144,13 +144,13 @@ em{font-style:normal}
 .hero-map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:24px 0 44px}
 .hm{
   display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border:1px solid var(--line);
-  background:linear-gradient(180deg,rgba(10,18,28,.72),rgba(6,11,18,.35));border-radius:2px;
+  background:linear-gradient(180deg,#ffffff,#f8fafc);border-radius:2px;
   transition:border-color .22s,transform .22s,background .22s;
 }
-.hm:hover{border-color:rgba(62,224,240,.38);transform:translateY(-2px);background:linear-gradient(180deg,rgba(62,224,240,.055),rgba(6,11,18,.35))}
+.hm:hover{border-color:rgba(8,145,178,.38);transform:translateY(-2px);background:linear-gradient(180deg,rgba(8,145,178,.07),#f8fafc)}
 .hm .k{
-  flex:0 0 auto;font-family:var(--mono);font-size:9px;color:var(--cy);
-  border:1px solid rgba(62,224,240,.3);padding:2px 5px;border-radius:2px;margin-top:1px;
+  flex:0 0 auto;font-family:var(--mono);font-size:.688rem;color:var(--cy);
+  border:1px solid rgba(8,145,178,.3);padding:2px 5px;border-radius:2px;margin-top:1px;
 }
 .hm b{display:block;font-size:13px;color:var(--ink);margin-bottom:4px;letter-spacing:.02em}
 .hm div span{display:block;font-size:11px;line-height:1.7;color:var(--dim)}
@@ -158,7 +158,7 @@ em{font-style:normal}
 /* ============ CHAPTER NAV ============ */
 .chapters{
   position:sticky;top:0;z-index:60;
-  background:rgba(4,7,12,.86);border-top:1px solid var(--line-2);border-bottom:1px solid var(--line);
+  background:rgba(255,255,255,.92);border-top:1px solid var(--line-2);border-bottom:1px solid var(--line);
   backdrop-filter:blur(16px) saturate(1.2);
 }
 .chapters .wrap{display:flex;align-items:stretch;gap:2px;overflow-x:auto;scrollbar-width:none}
@@ -168,14 +168,14 @@ em{font-style:normal}
   font-family:var(--mono);font-size:10px;letter-spacing:.04em;color:var(--dim);
   border-bottom:1px solid transparent;white-space:nowrap;transition:color .18s,border-color .18s;
 }
-.chapters a .n{font-size:8.5px;color:var(--dim-2);letter-spacing:.04em}
+.chapters a .n{font-size:.656rem;color:var(--dim-2);letter-spacing:.04em}
 .chapters a:hover{color:var(--ink)}
 .chapters a.active{color:var(--cy-l);border-bottom-color:var(--cy)}
 .chapters a.active .n{color:var(--cy)}
 .chapters .bar{
   position:absolute;left:0;bottom:-1px;height:1px;width:0;
-  background:linear-gradient(90deg,rgba(62,224,240,.45),var(--cy));
-  box-shadow:0 0 10px rgba(62,224,240,.5);
+  background:linear-gradient(90deg,rgba(8,145,178,.45),var(--cy));
+  box-shadow:0 0 10px rgba(8,145,178,.5);
 }
 
 /* ============ SECTIONS ============ */
@@ -184,13 +184,13 @@ em{font-style:normal}
 .sec:first-child{border-top:0}
 .sec::before{
   content:"";position:absolute;left:0;top:0;width:1px;height:42px;
-  background:linear-gradient(180deg,rgba(62,224,240,.35),transparent);
+  background:linear-gradient(180deg,rgba(8,145,178,.35),transparent);
 }
 .sec-head{position:relative}
-.sec-eyebrow{display:flex;align-items:center;gap:14px;font-family:var(--mono);font-size:9.5px;letter-spacing:.24em;color:var(--dim-2)}
+.sec-eyebrow{display:flex;align-items:center;gap:14px;font-family:var(--mono);font-size:.656rem;letter-spacing:.24em;color:var(--dim-2)}
 .sec-no{font-size:11px;letter-spacing:.1em;color:var(--cy);flex:0 0 auto}
 .sec-label{flex:0 0 auto}
-.sec-rule{flex:0 0 46px;height:1px;background:linear-gradient(90deg,rgba(62,224,240,.7),transparent)}
+.sec-rule{flex:0 0 46px;height:1px;background:linear-gradient(90deg,rgba(8,145,178,.7),transparent)}
 .sec h2{
   margin:18px 0 16px;max-width:940px;font-size:clamp(25px,3.05vw,36px);line-height:1.4;
   font-weight:600;letter-spacing:-.012em;color:var(--ink);
@@ -206,7 +206,7 @@ em{font-style:normal}
 }
 .sec-body h3::before{
   content:"";position:absolute;left:0;top:.34em;bottom:.28em;width:2px;
-  background:linear-gradient(180deg,var(--cy),rgba(62,224,240,.15));
+  background:linear-gradient(180deg,var(--cy),rgba(8,145,178,.15));
 }
 .sec-body h4{margin:26px 0 10px;font-size:15px;font-weight:600;color:var(--ink);letter-spacing:.01em}
 .sec-body ul{margin:14px 0;padding-left:20px}
@@ -215,19 +215,19 @@ em{font-style:normal}
 /* ============ FIGURES ============ */
 .fig{
   margin:32px 0;border:1px solid var(--line);border-radius:2px;overflow:hidden;
-  background:linear-gradient(180deg,rgba(10,17,27,.6),rgba(6,10,16,.35));
+  background:linear-gradient(180deg,#ffffff,#f8fafc);
 }
 .fig-bar{
   display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line-2);
-  font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--dim);text-transform:uppercase;
-  background:rgba(8,14,22,.6);
+  font-family:var(--mono);font-size:.656rem;letter-spacing:.12em;color:var(--dim);text-transform:uppercase;
+  background:#f1f5f9;
 }
-.fig-bar .dot{width:5px;height:5px;flex:0 0 5px;border-radius:50%;background:var(--cy);box-shadow:0 0 9px rgba(62,224,240,.9)}
+.fig-bar .dot{width:5px;height:5px;flex:0 0 5px;border-radius:50%;background:var(--cy);box-shadow:0 0 9px rgba(8,145,178,.9)}
 .fig-tag{
   margin-left:auto;flex:0 0 auto;padding:2px 6px;border:1px solid var(--line-2);border-radius:2px;
-  font-size:8.5px;letter-spacing:.1em;color:var(--dim-2);border-style:dashed;
+  font-size:.656rem;letter-spacing:.1em;color:var(--dim-2);border-style:dashed;
 }
-.fig-canvas{padding:18px 16px 14px;overflow-x:auto;background:radial-gradient(900px 320px at 50% 0%,rgba(62,224,240,.028),transparent 70%)}
+.fig-canvas{padding:18px 16px 14px;overflow-x:auto;background:radial-gradient(900px 320px at 50% 0%,rgba(8,145,178,.028),transparent 70%)}
 .fig-canvas svg{display:block;width:100%;height:auto;max-width:100%}
 .legend{
   display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:11px 16px;
@@ -248,26 +248,26 @@ em{font-style:normal}
 
 /* SVG palette */
 svg text{font-family:var(--sans)}
-svg .ttl{font-size:11.5px;font-weight:600;fill:#dfe9f5;letter-spacing:.02em}
-svg .lbl{font-size:10px;fill:#a8bdd0}
-svg .lbl-n{font-size:9px;fill:#6f8aa3}
-svg .mono-t{font-family:var(--mono);font-size:9px;fill:#c4d6e6;letter-spacing:.02em}
-svg .ph{font-family:var(--mono);font-size:9.5px;fill:var(--cy);letter-spacing:.14em}
-svg .plane{fill:rgba(8,14,22,.5);stroke:rgba(126,168,206,.16)}
+svg .ttl{font-size:11.5px;font-weight:600;fill:#1e293b;letter-spacing:.02em}
+svg .lbl{font-size:10px;fill:#475569}
+svg .lbl-n{font-size:.688rem;fill:#64748b}
+svg .mono-t{font-family:var(--mono);font-size:.688rem;fill:#334155;letter-spacing:.02em}
+svg .ph{font-family:var(--mono);font-size:.656rem;fill:var(--cy);letter-spacing:.14em}
+svg .plane{fill:rgba(100,116,139,.08);stroke:rgba(15,23,42,.16)}
 svg .node{isolation:isolate}
-svg .dashed{stroke:rgba(126,168,206,.24);stroke-width:1;fill:none;stroke-dasharray:2 5}
-svg .n{fill:rgba(10,19,30,.9);stroke:rgba(126,168,206,.22)}
-svg .n-2{fill:rgba(13,24,37,.62);stroke:rgba(126,168,206,.18)}
-svg .n-3{fill:rgba(4,8,14,.5);stroke:rgba(126,168,206,.11)}
-svg .n-acc{fill:rgba(62,224,240,.11);stroke:rgba(62,224,240,.45)}
-svg .n-am{fill:rgba(255,180,84,.11);stroke:rgba(255,180,84,.45)}
-svg .n-gr{fill:rgba(47,227,165,.085);stroke:rgba(47,227,165,.4)}
+svg .dashed{stroke:rgba(15,23,42,.24);stroke-width:1;fill:none;stroke-dasharray:2 5}
+svg .n{fill:#ffffff;stroke:rgba(15,23,42,.22)}
+svg .n-2{fill:#f8fafc;stroke:rgba(15,23,42,.18)}
+svg .n-3{fill:rgba(100,116,139,.07);stroke:rgba(15,23,42,.11)}
+svg .n-acc{fill:rgba(8,145,178,.11);stroke:rgba(8,145,178,.45)}
+svg .n-am{fill:rgba(217,119,6,.11);stroke:rgba(217,119,6,.45)}
+svg .n-gr{fill:rgba(5,150,105,.085);stroke:rgba(5,150,105,.4)}
 svg .n-vi{fill:rgba(169,139,250,.1);stroke:rgba(169,139,250,.4)}
-svg .n-ro{fill:rgba(255,100,130,.085);stroke:rgba(255,100,130,.38)}
+svg .n-ro{fill:rgba(225,29,72,.085);stroke:rgba(225,29,72,.38)}
 svg .wire,svg .flow,svg .flow-a,svg .flow-g,svg .flow-r,svg .flow-v,svg .flow-d{
   fill:none;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;
 }
-svg .wire{stroke:rgba(139,168,196,.55);stroke-width:1.1;marker-end:url(#ar-d);stroke-dasharray:3 3}
+svg .wire{stroke:rgba(100,116,139,.55);stroke-width:1.1;marker-end:url(#ar-d);stroke-dasharray:3 3}
 svg .mk-cy{stroke:var(--cy)}
 svg .mk-a{stroke:var(--am)}
 svg .mk-g{stroke:var(--gr)}
@@ -275,7 +275,7 @@ svg .mk-v{stroke:var(--vi)}
 svg .mk-vi{stroke:var(--vi-l)}
 svg .mk-r{stroke:var(--ro)}
 svg .mk-b{stroke:var(--bl)}
-svg .mk-d{stroke:rgba(139,168,196,.5)}
+svg .mk-d{stroke:rgba(100,116,139,.5)}
 svg .mk-g-s{stroke:var(--gr);opacity:.75}
 svg .flow{stroke:var(--cy);marker-end:url(#ar-cy)}
 svg .flow.mk-a{marker-end:url(#ar-a)}
@@ -302,18 +302,18 @@ svg .flow-g.mk-g-s{animation-duration:1.7s}
 svg .wire.mk-a{stroke:var(--am);marker-end:url(#ar-a)}
 svg .wire.mk-g{stroke:var(--gr);marker-end:url(#ar-g)}
 svg .wire.mk-r{stroke:var(--ro);marker-end:url(#ar-r)}
-svg .wire.mk-d{stroke:rgba(139,168,196,.5)}
+svg .wire.mk-d{stroke:rgba(100,116,139,.5)}
 
 /* ============ TABLES ============ */
 .tbl-wrap{
   margin:28px 0;border:1px solid var(--line);border-radius:2px;overflow-x:auto;
-  background:rgba(8,14,22,.5);
+  background:#f8fafc;
 }
-.tbl-wrap table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:680px}
+.tbl-wrap table{width:100%;border-collapse:collapse;font-size:.844rem;min-width:680px}
 .tbl-wrap thead th{
   padding:11px 14px;text-align:left;vertical-align:bottom;white-space:nowrap;
-  font-family:var(--mono);font-size:9.5px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;
-  color:var(--dim);background:rgba(10,20,32,.72);border-bottom:1px solid var(--line);
+  font-family:var(--mono);font-size:.656rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--dim);background:rgba(241,245,249,.9);border-bottom:1px solid var(--line);
 }
 .tbl-wrap tbody td{
   padding:11px 14px;vertical-align:top;line-height:1.7;color:var(--ink-2);
@@ -321,7 +321,7 @@ svg .wire.mk-d{stroke:rgba(139,168,196,.5)}
 }
 .tbl-wrap tbody tr:last-child td{border-bottom:0}
 .tbl-wrap tbody tr{transition:background .16s}
-.tbl-wrap tbody tr:hover{background:rgba(62,224,240,.028)}
+.tbl-wrap tbody tr:hover{background:rgba(8,145,178,.028)}
 .tbl-first tbody td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .tbl-wrap td b{color:var(--ink)}
 .tbl-wrap .mono{white-space:normal;overflow-wrap:anywhere}
@@ -329,21 +329,21 @@ svg .wire.mk-d{stroke:rgba(139,168,196,.5)}
 /* ============ NOTES / PANELS ============ */
 .note{
   position:relative;margin:28px 0;padding:18px 22px 18px 22px;
-  border:1px solid var(--line);border-left:2px solid rgba(62,224,240,.65);border-radius:0 2px 2px 0;
-  background:linear-gradient(180deg,rgba(62,224,240,.055),rgba(62,224,240,.012));
+  border:1px solid var(--line);border-left:2px solid rgba(8,145,178,.65);border-radius:0 2px 2px 0;
+  background:linear-gradient(180deg,rgba(8,145,178,.055),rgba(8,145,178,.012));
   font-size:13.5px;line-height:1.9;color:var(--ink-2);
 }
 .note .tag{
   display:inline-block;margin-right:10px;vertical-align:1px;
-  font-family:var(--mono);font-size:9px;letter-spacing:.14em;text-transform:uppercase;
-  color:var(--cy-l);border:1px solid rgba(62,224,240,.28);background:rgba(62,224,240,.08);
+  font-family:var(--mono);font-size:.688rem;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--cy-l);border:1px solid rgba(8,145,178,.28);background:rgba(8,145,178,.08);
   padding:2px 7px;border-radius:2px;
 }
-.note.warn{border-left-color:rgba(255,180,84,.8);background:linear-gradient(180deg,rgba(255,180,84,.055),rgba(255,180,84,.012))}
-.note.warn .tag{color:var(--am-l);border-color:rgba(255,180,84,.3);background:rgba(255,180,84,.08)}
+.note.warn{border-left-color:rgba(217,119,6,.8);background:linear-gradient(180deg,rgba(217,119,6,.055),rgba(217,119,6,.012))}
+.note.warn .tag{color:var(--am-l);border-color:rgba(217,119,6,.3);background:rgba(217,119,6,.08)}
 .panel{
   margin:28px 0;padding:20px 22px;border:1px solid var(--line);border-radius:2px;
-  background:linear-gradient(180deg,rgba(10,17,27,.62),rgba(7,12,19,.4));
+  background:linear-gradient(180deg,#ffffff,#f8fafc);
 }
 .panel h4{margin-top:0}
 
@@ -352,12 +352,12 @@ svg .wire.mk-d{stroke:rgba(139,168,196,.5)}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:28px 0}
 .card{
   position:relative;padding:20px 20px 18px;border:1px solid var(--line);border-radius:2px;
-  background:linear-gradient(180deg,rgba(11,20,31,.72),rgba(6,11,18,.4));
+  background:linear-gradient(180deg,#ffffff,#f8fafc);
   transition:border-color .22s,background .22s,transform .22s;
 }
-.card:hover{border-color:rgba(62,224,240,.26);transform:translateY(-2px)}
+.card:hover{border-color:rgba(8,145,178,.26);transform:translateY(-2px)}
 .card .no{
-  font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--dim-2);
+  font-family:var(--mono);font-size:.688rem;letter-spacing:.16em;color:var(--dim-2);
   margin-bottom:10px;
 }
 .card h4{margin:0 0 8px;font-size:15.5px;line-height:1.45;color:var(--ink)}
@@ -365,15 +365,15 @@ svg .wire.mk-d{stroke:rgba(139,168,196,.5)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
 .chip{
   display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:2px;
-  border:1px solid var(--line);background:rgba(120,160,200,.045);
-  font-family:var(--mono);font-size:9.5px;letter-spacing:.02em;color:var(--ink-2);
+  border:1px solid var(--line);background:rgba(15,23,42,.04);
+  font-family:var(--mono);font-size:.656rem;letter-spacing:.02em;color:var(--ink-2);
   white-space:nowrap;
 }
-.chip.cy{color:var(--cy-l);border-color:rgba(62,224,240,.26);background:rgba(62,224,240,.07)}
-.chip.am{color:var(--am-l);border-color:rgba(255,180,84,.28);background:rgba(255,180,84,.07)}
-.chip.gr{color:var(--gr-l);border-color:rgba(47,227,165,.28);background:rgba(47,227,165,.07)}
+.chip.cy{color:var(--cy-l);border-color:rgba(8,145,178,.26);background:rgba(8,145,178,.07)}
+.chip.am{color:var(--am-l);border-color:rgba(217,119,6,.28);background:rgba(217,119,6,.07)}
+.chip.gr{color:var(--gr-l);border-color:rgba(5,150,105,.28);background:rgba(5,150,105,.07)}
 .chip.vi{color:var(--vi-l);border-color:rgba(169,139,250,.28);background:rgba(169,139,250,.07)}
-.chip.ro{color:var(--ro-l);border-color:rgba(255,100,130,.28);background:rgba(255,100,130,.07)}
+.chip.ro{color:var(--ro-l);border-color:rgba(225,29,72,.28);background:rgba(225,29,72,.07)}
 .chip.dim{color:var(--dim-2);border-color:var(--line-2);background:transparent}
 
 /* ============ STEPS ============ */
@@ -382,8 +382,8 @@ svg .wire.mk-d{stroke:rgba(139,168,196,.5)}
   border:1px solid var(--line);background:var(--line-2);border-radius:2px;overflow:hidden;
 }
 .steps-5{grid-template-columns:repeat(5,minmax(0,1fr))}
-.step{background:linear-gradient(180deg,rgba(10,18,28,.9),rgba(6,11,18,.9));padding:18px 16px 16px}
-.step .sn{display:block;margin-bottom:9px;font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--cy)}
+.step{background:linear-gradient(180deg,#ffffff,#f1f5f9);padding:18px 16px 16px}
+.step .sn{display:block;margin-bottom:9px;font-family:var(--mono);font-size:.688rem;letter-spacing:.14em;color:var(--cy)}
 .step b{display:block;margin-bottom:7px;font-size:13.5px;line-height:1.5;color:var(--ink)}
 .step p{margin:0;font-size:11.5px;line-height:1.8;color:var(--dim)}
 
@@ -391,7 +391,7 @@ svg .wire.mk-d{stroke:rgba(139,168,196,.5)}
 .compare{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:28px 0}
 .cmp{
   display:flex;flex-direction:column;padding:18px 18px 16px;border:1px solid var(--line);border-radius:2px;
-  background:linear-gradient(180deg,rgba(11,20,31,.7),rgba(6,11,18,.4));
+  background:linear-gradient(180deg,#ffffff,#f8fafc);
 }
 .cmp .top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:11px;border-bottom:1px solid var(--line-2);margin-bottom:12px}
 .cmp .top b{font-size:14px;line-height:1.45;color:var(--ink)}
@@ -400,7 +400,7 @@ svg .wire.mk-d{stroke:rgba(139,168,196,.5)}
 .cmp .chips{margin:2px 0 12px}
 .cmp .verdict{
   margin-top:auto;padding-top:11px;border-top:1px dashed var(--line);
-  font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;color:var(--cy-l);
+  font-family:var(--mono);font-size:.656rem;letter-spacing:.04em;color:var(--cy-l);
 }
 .cmp .verdict::before{content:"→ ";color:var(--dim-2)}
 
@@ -408,33 +408,33 @@ svg .wire.mk-d{stroke:rgba(139,168,196,.5)}
 .vendor-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:28px 0}
 .vendor{
   padding:18px 18px 16px;border:1px solid var(--line);border-radius:2px;
-  background:linear-gradient(180deg,rgba(11,20,31,.66),rgba(6,11,18,.4));
+  background:linear-gradient(180deg,#ffffff,#f8fafc);
 }
 .vendor.v-dim{opacity:.72;border-style:dashed}
-.vendor.v-amber{border-color:rgba(255,180,84,.24)}
+.vendor.v-amber{border-color:rgba(217,119,6,.24)}
 .vendor.v-amber .st{color:var(--am)}
 .vh{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--line-2)}
 .vh b{font-size:15px;color:var(--ink)}
-.st{font-family:var(--mono);font-size:8.5px;letter-spacing:.04em;color:var(--cy);text-align:right;line-height:1.5}
+.st{font-family:var(--mono);font-size:.656rem;letter-spacing:.04em;color:var(--cy);text-align:right;line-height:1.5}
 .vchain{display:flex;flex-direction:column;gap:7px;margin-bottom:12px}
 .vchain .ln{display:flex;align-items:flex-start;flex-wrap:wrap;gap:5px 6px;font-size:11px;line-height:1.55;color:var(--ink-2)}
 .vchain .ln>span{
-  display:inline-block;padding:3px 7px;border:1px solid rgba(126,168,206,.14);border-radius:2px;
+  display:inline-block;padding:3px 7px;border:1px solid rgba(15,23,42,.14);border-radius:2px;
   background:rgba(120,160,200,.035);
 }
-.vchain .ln em{display:block;margin-top:3px;font-size:9px;font-style:normal;color:var(--dim-2);letter-spacing:.02em}
+.vchain .ln em{display:block;margin-top:3px;font-size:.688rem;font-style:normal;color:var(--dim-2);letter-spacing:.02em}
 .vchain .ln i{font-style:normal;color:var(--dim-2);font-family:var(--mono);font-size:10px;padding-top:4px}
-.vchain .ln b.tag{font-family:var(--mono);font-size:8px;letter-spacing:.1em;color:var(--am);border:1px solid rgba(255,180,84,.28);padding:2px 5px;border-radius:2px;font-weight:500}
+.vchain .ln b.tag{font-family:var(--mono);font-size:8px;letter-spacing:.1em;color:var(--am);border:1px solid rgba(217,119,6,.28);padding:2px 5px;border-radius:2px;font-weight:500}
 .vendor .meta{font-size:11px;line-height:1.8;color:var(--dim-2);border-top:1px dashed var(--line-2);padding-top:10px}
 
 /* ============ KEY / VALUE ============ */
 .kv{display:grid;grid-template-columns:132px minmax(0,1fr);gap:14px;padding:11px 0;border-bottom:1px solid var(--line-2)}
 .kv:last-child{border-bottom:0}
-.kv .k{font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;color:var(--am);padding-top:3px;line-height:1.6}
+.kv .k{font-family:var(--mono);font-size:.656rem;letter-spacing:.06em;color:var(--am);padding-top:3px;line-height:1.6}
 .kv .v{font-size:13px;line-height:1.85;color:var(--ink-2)}
 
 /* ============ DETAILS ============ */
-details.reveal{margin:24px 0;border:1px solid var(--line);border-radius:2px;background:rgba(8,14,22,.45)}
+details.reveal{margin:24px 0;border:1px solid var(--line);border-radius:2px;background:#fff}
 details.reveal summary{
   cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;
   padding:13px 18px;font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;color:var(--dim);
@@ -453,8 +453,8 @@ details.reveal .d-body p:first-child{margin-top:0}
 
 /* ============ CODE ============ */
 pre.code,.code{
-  margin:14px 0 6px;padding:16px 18px;border:1px solid var(--line);border-left:2px solid rgba(62,224,240,.45);
-  border-radius:2px;background:#04070c;color:var(--ink-2);
+  margin:14px 0 6px;padding:16px 18px;border:1px solid var(--line);border-left:2px solid rgba(8,145,178,.45);
+  border-radius:2px;background:#f3f4f6;color:var(--ink-2);
   font-family:var(--mono);font-size:11.5px;line-height:1.85;
   overflow-x:auto;white-space:pre;tab-size:2;
 }
@@ -462,7 +462,7 @@ pre.code,.code{
 code{font-family:var(--mono)}
 .mono{
   font-family:var(--mono);font-size:.86em;letter-spacing:.01em;color:var(--cy-l);
-  background:rgba(62,224,240,.065);border:1px solid rgba(62,224,240,.13);
+  background:rgba(8,145,178,.065);border:1px solid rgba(8,145,178,.13);
   padding:1px 5px;border-radius:2px;overflow-wrap:anywhere;
 }
 .small{font-size:12px;line-height:1.85;color:var(--dim-2);max-width:940px}
@@ -470,11 +470,11 @@ p.small{margin:10px 0 0}
 
 /* eyebrow / vision (inline grid) */
 .eyebrow{font-family:var(--mono);letter-spacing:.16em;color:var(--dim);text-transform:uppercase;display:flex;align-items:center;gap:8px}
-.eyebrow .idx{font-size:9px;color:var(--cy);border:1px solid rgba(62,224,240,.3);padding:1px 5px;border-radius:2px;letter-spacing:.06em}
+.eyebrow .idx{font-size:.688rem;color:var(--cy);border:1px solid rgba(8,145,178,.3);padding:1px 5px;border-radius:2px;letter-spacing:.06em}
 .vision p b{color:var(--cy-l);font-weight:600}
 
 /* ============ FOOTER ============ */
-.foot{margin-top:30px;border-top:1px solid var(--line);background:linear-gradient(180deg,rgba(6,11,18,.4),rgba(3,6,10,.8));position:relative;z-index:1}
+.foot{margin-top:30px;border-top:1px solid var(--line);background:linear-gradient(180deg,#f8fafc,#eef2f6);position:relative;z-index:1}
 .foot-grid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:36px;align-items:start;padding:40px 0 26px}
 .foot .logo{width:38px;height:38px;flex-basis:38px;font-size:16px}
 .foot-brand{display:flex;align-items:center;gap:12px}
@@ -484,12 +484,12 @@ p.small{margin:10px 0 0}
 .foot-note b{color:var(--dim);font-weight:500}
 .foot-bar{
   display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:16px 0 26px;border-top:1px solid var(--line-2);
-  font-family:var(--mono);font-size:9px;letter-spacing:.08em;color:var(--dim-2);
+  font-family:var(--mono);font-size:.688rem;letter-spacing:.08em;color:var(--dim-2);
 }
 .foot-bar span:first-child{color:var(--dim)}
 .foot-bar span:nth-child(2){margin-left:auto}
-.foot-bar a{color:var(--cy);border:1px solid rgba(62,224,240,.25);padding:3px 8px;border-radius:2px;transition:background .18s}
-.foot-bar a:hover{background:rgba(62,224,240,.08)}
+.foot-bar a{color:var(--cy);border:1px solid rgba(8,145,178,.25);padding:3px 8px;border-radius:2px;transition:background .18s}
+.foot-bar a:hover{background:rgba(8,145,178,.08)}
 
 /* ============ REVEAL ============ */
 .js .reveal{opacity:0;transform:translateY(14px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
@@ -522,10 +522,10 @@ p.small{margin:10px 0 0}
   .fig-canvas svg.wide{min-width:960px}
   .fig:has(svg.wide) .fig-bar::after{
     content:"↔ 左右滑动";margin-left:auto;flex:0 0 auto;padding:2px 6px;
-    border:1px dashed rgba(126,168,206,.22);border-radius:2px;
+    border:1px dashed rgba(15,23,42,.22);border-radius:2px;
     font-size:8px;letter-spacing:.08em;color:var(--dim-2);
   }
-  .fig-bar{font-size:8.5px;letter-spacing:.08em}
+  .fig-bar{font-size:.656rem;letter-spacing:.08em}
   .fig-tag{display:none}
   .sec{padding:64px 0 56px}
   .sec-body{margin-top:22px}
@@ -548,7 +548,7 @@ p.small{margin:10px 0 0}
   .stat{padding:18px 16px 16px}
   .note{padding:16px 16px 16px 18px;font-size:13px}
   .panel{padding:16px 16px}
-  .chapters a{padding:11px 8px;font-size:9.5px}
+  .chapters a{padding:11px 8px;font-size:.656rem}
   .sec h2{font-size:clamp(22px,6.4vw,28px)}
   .sec-lede,.sec-body>p{font-size:13.5px}
   .fig figcaption{font-size:11.5px}
@@ -560,13 +560,13 @@ p.small{margin:10px 0 0}
 
 <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;overflow:hidden">
   <defs>
-    <marker id="ar-cy" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#3ee0f0"/></marker>
-    <marker id="ar-a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#ffb454"/></marker>
-    <marker id="ar-g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#2fe3a5"/></marker>
-    <marker id="ar-v" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#a98bfa"/></marker>
-    <marker id="ar-r" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#ff6482"/></marker>
-    <marker id="ar-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#5b8cff"/></marker>
-    <marker id="ar-d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="rgba(139,168,196,.55)"/></marker>
+    <marker id="ar-cy" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#0891b2"/></marker>
+    <marker id="ar-a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#d97706"/></marker>
+    <marker id="ar-g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#059669"/></marker>
+    <marker id="ar-v" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#7c3aed"/></marker>
+    <marker id="ar-r" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#e11d48"/></marker>
+    <marker id="ar-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#2563eb"/></marker>
+    <marker id="ar-d" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="rgba(100,116,139,.55)"/></marker>
   </defs>
 </svg>
 
@@ -681,23 +681,23 @@ p.small{margin:10px 0 0}
         <rect x="34" y="84" width="230" height="128" class="n-2" rx="2"/>
         <text x="48" y="106" class="mono-t">NODE · A</text>
         <rect x="48" y="118" width="200" height="34" class="n n-acc" rx="1"/>
-        <text x="148" y="140" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">PREFIX P (8K tokens)</text>
+        <text x="148" y="140" text-anchor="middle" class="mono-t" style="fill:#0e7490">PREFIX P (8K tokens)</text>
         <rect x="48" y="160" width="118" height="32" class="n" rx="1"/>
         <text x="107" y="180" text-anchor="middle" class="lbl">KV(P) 本地缓存</text>
-        <text x="182" y="180" class="mono-t" style="fill:#7fe0c4">HIT ✓</text>
+        <text x="182" y="180" class="mono-t" style="fill:#047857">HIT ✓</text>
       </g>
       <g class="node">
         <rect x="316" y="84" width="230" height="128" class="n-2" rx="2"/>
         <text x="330" y="106" class="mono-t">NODE · B</text>
         <rect x="330" y="118" width="200" height="34" class="n n-am" rx="1"/>
-        <text x="430" y="140" text-anchor="middle" class="mono-t" style="fill:#ffd39a">SAME PREFIX P</text>
+        <text x="430" y="140" text-anchor="middle" class="mono-t" style="fill:#b45309">SAME PREFIX P</text>
         <rect x="330" y="160" width="200" height="32" class="n" rx="1"/>
         <text x="430" y="180" text-anchor="middle" class="lbl">看不到 A 的缓存 → 重算</text>
       </g>
 
       <path d="M264 148 L316 148" class="flow-r" stroke-dasharray="4 5"/>
-      <text x="290" y="140" text-anchor="middle" class="mono-t" style="fill:#ff9aab">同前缀</text>
-      <text x="290" y="164" text-anchor="middle" class="mono-t" style="fill:#ff9aab">不共享</text>
+      <text x="290" y="140" text-anchor="middle" class="mono-t" style="fill:#be123c">同前缀</text>
+      <text x="290" y="164" text-anchor="middle" class="mono-t" style="fill:#be123c">不共享</text>
 
       <rect x="34" y="232" width="512" height="72" class="n-3" rx="2"/>
       <text x="48" y="256" class="lbl">代价</text>
@@ -706,13 +706,13 @@ p.small{margin:10px 0 0}
       <text x="48" y="344" class="lbl">典型场景（前缀天然相同）</text>
       <text x="48" y="368" class="mono-t">① 统一 System Prompt   ② 多轮对话历史</text>
       <text x="48" y="390" class="mono-t">③ Agent / 工具调用指令模板   ④ Few-shot 示例</text>
-      <text x="48" y="414" class="mono-t" style="fill:#7b99b7">Prefix Caching 的收益随上下文长度与并发度放大</text>
+      <text x="48" y="414" class="mono-t" style="fill:#64748b">Prefix Caching 的收益随上下文长度与并发度放大</text>
 
       <!-- divider -->
       <line x1="592" y1="40" x2="592" y2="440" class="dashed"/>
 
       <!-- RIGHT: after -->
-      <rect x="614" y="14" width="556" height="440" class="plane" stroke="rgba(47,227,165,.2)" style="fill:rgba(47,227,165,.03)"/>
+      <rect x="614" y="14" width="556" height="440" class="plane" stroke="rgba(5,150,105,.2)" style="fill:rgba(5,150,105,.03)"/>
       <text x="634" y="42" class="ttl">目标 · 公共 KV Cache 池</text>
       <text x="634" y="60" class="lbl">算一次、存一份，后续请求命中即复用</text>
 
@@ -726,11 +726,11 @@ p.small{margin:10px 0 0}
         <rect x="634" y="250" width="150" height="96" class="n-2" rx="2"/>
         <text x="648" y="272" class="mono-t">REQUEST 2</text>
         <text x="648" y="296" class="lbl">相同前缀 P + 增量</text>
-        <text x="648" y="318" class="lbl" style="fill:#7fe0c4">命中 → 只算增量</text>
+        <text x="648" y="318" class="lbl" style="fill:#047857">命中 → 只算增量</text>
       </g>
 
       <rect x="820" y="120" width="220" height="180" class="n-gr" rx="2"/>
-      <text x="930" y="146" text-anchor="middle" class="ttl" style="fill:#a9f7dd">分布式 KV Cache Pool</text>
+      <text x="930" y="146" text-anchor="middle" class="ttl" style="fill:#059669">分布式 KV Cache Pool</text>
       <rect x="838" y="160" width="184" height="24" class="n" rx="1"/>
       <text x="930" y="176" text-anchor="middle" class="mono-t">HBM / DRAM / SSD · 分页块</text>
       <rect x="838" y="192" width="184" height="24" class="n" rx="1"/>
@@ -741,18 +741,18 @@ p.small{margin:10px 0 0}
 
       <path d="M784 132 L820 160" class="flow-g mk-g"/>
       <path d="M820 250 L784 288" class="flow-g mk-g"/>
-      <text x="800" y="112" class="mono-t" style="fill:#7fe0c4">PUT</text>
-      <text x="800" y="312" class="mono-t" style="fill:#7fe0c4">GET</text>
+      <text x="800" y="112" class="mono-t" style="fill:#047857">PUT</text>
+      <text x="800" y="312" class="mono-t" style="fill:#047857">GET</text>
 
       <rect x="1060" y="120" width="96" height="180" class="n-3" rx="2"/>
       <text x="1108" y="150" text-anchor="middle" class="lbl">收益</text>
-      <text x="1108" y="182" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">TTFT ↓</text>
-      <text x="1108" y="210" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">承载 ↑</text>
-      <text x="1108" y="238" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">算力 ↓</text>
+      <text x="1108" y="182" text-anchor="middle" class="mono-t" style="fill:#047857">TTFT ↓</text>
+      <text x="1108" y="210" text-anchor="middle" class="mono-t" style="fill:#047857">承载 ↑</text>
+      <text x="1108" y="238" text-anchor="middle" class="mono-t" style="fill:#047857">算力 ↓</text>
       <path d="M1040 210 L1060 210" class="flow-g mk-g"/>
 
-      <text x="634" y="392" class="mono-t" style="fill:#7b99b7">核心：把「计算过的前缀」持久化为可共享资源，</text>
-      <text x="634" y="414" class="mono-t" style="fill:#7b99b7">新请求按最长匹配复用，未匹配部分才做 Prefill。</text>
+      <text x="634" y="392" class="mono-t" style="fill:#64748b">核心：把「计算过的前缀」持久化为可共享资源，</text>
+      <text x="634" y="414" class="mono-t" style="fill:#64748b">新请求按最长匹配复用，未匹配部分才做 Prefill。</text>
     </svg>
   </div>
   <figcaption>左：KV Cache 跟随实例，跨节点相同前缀无法复用，是典型的“算力换存储”反例；右：公共池把前缀 KV 变成可被任意实例命中的共享资源。</figcaption>
@@ -790,10 +790,10 @@ p.small{margin:10px 0 0}
     <svg viewBox="0 0 1280 700" role="img" aria-label="Mooncake 架构图">
       <defs>
         <linearGradient id="gPrefill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="rgba(91,140,255,.10)"/><stop offset="1" stop-color="rgba(91,140,255,.02)"/>
+          <stop offset="0" stop-color="rgba(37,99,235,.10)"/><stop offset="1" stop-color="rgba(37,99,235,.02)"/>
         </linearGradient>
         <linearGradient id="gDecode" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="rgba(255,180,84,.10)"/><stop offset="1" stop-color="rgba(255,180,84,.02)"/>
+          <stop offset="0" stop-color="rgba(217,119,6,.10)"/><stop offset="1" stop-color="rgba(217,119,6,.02)"/>
         </linearGradient>
       </defs>
 
@@ -804,20 +804,20 @@ p.small{margin:10px 0 0}
       <text x="121" y="150" text-anchor="middle" class="lbl-n">全局调度器</text>
       <g class="node">
         <rect x="32" y="172" width="178" height="72" class="n n-acc" rx="1"/>
-        <text x="121" y="196" text-anchor="middle" class="lbl" style="fill:#9ff4ff">Cache-aware</text>
-        <text x="121" y="214" text-anchor="middle" class="lbl" style="fill:#9ff4ff">Prefill Scheduler</text>
+        <text x="121" y="196" text-anchor="middle" class="lbl" style="fill:#0e7490">Cache-aware</text>
+        <text x="121" y="214" text-anchor="middle" class="lbl" style="fill:#0e7490">Prefill Scheduler</text>
         <text x="121" y="232" text-anchor="middle" class="lbl-n">挑前缀命中率最高的 P 实例</text>
       </g>
       <g class="node">
         <rect x="32" y="288" width="178" height="72" class="n n-acc" rx="1"/>
-        <text x="121" y="312" text-anchor="middle" class="lbl" style="fill:#9ff4ff">KVCache Balance</text>
-        <text x="121" y="330" text-anchor="middle" class="lbl" style="fill:#9ff4ff">Scheduler</text>
+        <text x="121" y="312" text-anchor="middle" class="lbl" style="fill:#0e7490">KVCache Balance</text>
+        <text x="121" y="330" text-anchor="middle" class="lbl" style="fill:#0e7490">Scheduler</text>
         <text x="121" y="348" text-anchor="middle" class="lbl-n">热点数据不拥堵 · 副本/置换</text>
       </g>
       <g class="node">
         <rect x="32" y="404" width="178" height="72" class="n n-acc" rx="1"/>
-        <text x="121" y="428" text-anchor="middle" class="lbl" style="fill:#9ff4ff">Load-balance</text>
-        <text x="121" y="446" text-anchor="middle" class="lbl" style="fill:#9ff4ff">Decoding Scheduler</text>
+        <text x="121" y="428" text-anchor="middle" class="lbl" style="fill:#0e7490">Load-balance</text>
+        <text x="121" y="446" text-anchor="middle" class="lbl" style="fill:#0e7490">Decoding Scheduler</text>
         <text x="121" y="464" text-anchor="middle" class="lbl-n">保 TBT SLO · 优化 batching</text>
       </g>
       <rect x="32" y="512" width="178" height="76" class="n-3" rx="1" stroke-dasharray="4 4"/>
@@ -826,7 +826,7 @@ p.small{margin:10px 0 0}
       <text x="121" y="572" text-anchor="middle" class="lbl-n">请求 SLO 统一协同</text>
 
       <!-- prefill pool -->
-      <rect x="258" y="34" width="672" height="286" rx="3" class="plane" style="fill:url(#gPrefill);stroke:rgba(91,140,255,.3)"/>
+      <rect x="258" y="34" width="672" height="286" rx="3" class="plane" style="fill:url(#gPrefill);stroke:rgba(37,99,235,.3)"/>
       <text x="276" y="56" class="ph">PREFILL POOL · 预填充池</text>
       <text x="700" y="56" text-anchor="end" class="lbl-n">TTFT 优先 · 最大化缓存复用</text>
 
@@ -837,21 +837,21 @@ p.small{margin:10px 0 0}
         <rect x="288" y="100" width="280" height="96" rx="2" class="n-3"/>
         <text x="298" y="117" class="lbl-n">NPU / VRAM</text>
         <rect x="296" y="124" width="158" height="30" class="n n-acc" rx="1"/>
-        <text x="375" y="143" text-anchor="middle" class="mono-t" style="font-size:9px">Local Chunked Prefill Sched.</text>
+        <text x="375" y="143" text-anchor="middle" class="mono-t" style="font-size:.688rem">Local Chunked Prefill Sched.</text>
         <rect x="296" y="160" width="158" height="24" class="n" rx="1"/>
         <text x="375" y="176" text-anchor="middle" class="mono-t">Paged KVCache</text>
         <g>
-          <rect x="466" y="126" width="22" height="18" fill="rgba(255,180,84,.55)" stroke="rgba(255,180,84,.8)"/>
-          <rect x="492" y="126" width="22" height="18" fill="rgba(255,180,84,.55)" stroke="rgba(255,180,84,.8)"/>
-          <rect x="518" y="126" width="22" height="18" fill="rgba(255,180,84,.35)" stroke="rgba(255,180,84,.6)"/>
-          <rect x="466" y="150" width="22" height="18" fill="rgba(255,180,84,.55)" stroke="rgba(255,180,84,.8)"/>
-          <rect x="492" y="150" width="22" height="18" fill="rgba(255,180,84,.55)" stroke="rgba(255,180,84,.8)"/>
-          <rect x="518" y="150" width="22" height="18" fill="rgba(62,224,240,.35)" stroke="rgba(62,224,240,.7)"/>
+          <rect x="466" y="126" width="22" height="18" fill="rgba(217,119,6,.55)" stroke="rgba(217,119,6,.8)"/>
+          <rect x="492" y="126" width="22" height="18" fill="rgba(217,119,6,.55)" stroke="rgba(217,119,6,.8)"/>
+          <rect x="518" y="126" width="22" height="18" fill="rgba(217,119,6,.35)" stroke="rgba(217,119,6,.6)"/>
+          <rect x="466" y="150" width="22" height="18" fill="rgba(217,119,6,.55)" stroke="rgba(217,119,6,.8)"/>
+          <rect x="492" y="150" width="22" height="18" fill="rgba(217,119,6,.55)" stroke="rgba(217,119,6,.8)"/>
+          <rect x="518" y="150" width="22" height="18" fill="rgba(8,145,178,.35)" stroke="rgba(8,145,178,.7)"/>
         </g>
         <path d="M454 139 L466 139" class="flow-a" stroke-dasharray="2 3"/>
         <rect x="288" y="206" width="280" height="82" rx="2" class="n-3"/>
         <text x="298" y="223" class="lbl-n">CPU / DRAM / SSD</text>
-        <rect x="300" y="232" width="256" height="24" class="n" rx="1" style="fill:rgba(255,180,84,.10);stroke:rgba(255,180,84,.4)"/>
+        <rect x="300" y="232" width="256" height="24" class="n" rx="1" style="fill:rgba(217,119,6,.10);stroke:rgba(217,119,6,.4)"/>
         <text x="428" y="248" text-anchor="middle" class="mono-t">Distributed KVCache Pool</text>
         <rect x="300" y="262" width="256" height="16" class="n-3" rx="1"/>
         <text x="428" y="274" text-anchor="middle" class="lbl-n">前缀块 · 增量块 · 页表索引</text>
@@ -867,19 +867,19 @@ p.small{margin:10px 0 0}
         <rect x="618" y="100" width="280" height="96" rx="2" class="n-3"/>
         <text x="628" y="117" class="lbl-n">NPU / VRAM</text>
         <rect x="626" y="124" width="158" height="30" class="n n-acc" rx="1"/>
-        <text x="705" y="143" text-anchor="middle" class="mono-t" style="font-size:9px">Local Chunked Prefill Sched.</text>
+        <text x="705" y="143" text-anchor="middle" class="mono-t" style="font-size:.688rem">Local Chunked Prefill Sched.</text>
         <rect x="626" y="160" width="158" height="24" class="n" rx="1"/>
         <text x="705" y="176" text-anchor="middle" class="mono-t">Paged KVCache</text>
         <g>
-          <rect x="796" y="126" width="22" height="18" fill="rgba(255,180,84,.55)" stroke="rgba(255,180,84,.8)"/>
-          <rect x="822" y="126" width="22" height="18" fill="rgba(255,180,84,.35)" stroke="rgba(255,180,84,.6)"/>
-          <rect x="848" y="126" width="22" height="18" fill="rgba(255,180,84,.2)" stroke="rgba(255,180,84,.45)"/>
-          <rect x="796" y="150" width="22" height="18" fill="rgba(255,180,84,.55)" stroke="rgba(255,180,84,.8)"/>
-          <rect x="822" y="150" width="22" height="18" fill="rgba(62,224,240,.35)" stroke="rgba(62,224,240,.7)"/>
+          <rect x="796" y="126" width="22" height="18" fill="rgba(217,119,6,.55)" stroke="rgba(217,119,6,.8)"/>
+          <rect x="822" y="126" width="22" height="18" fill="rgba(217,119,6,.35)" stroke="rgba(217,119,6,.6)"/>
+          <rect x="848" y="126" width="22" height="18" fill="rgba(217,119,6,.2)" stroke="rgba(217,119,6,.45)"/>
+          <rect x="796" y="150" width="22" height="18" fill="rgba(217,119,6,.55)" stroke="rgba(217,119,6,.8)"/>
+          <rect x="822" y="150" width="22" height="18" fill="rgba(8,145,178,.35)" stroke="rgba(8,145,178,.7)"/>
         </g>
         <rect x="618" y="206" width="280" height="82" rx="2" class="n-3"/>
         <text x="628" y="223" class="lbl-n">CPU / DRAM / SSD</text>
-        <rect x="630" y="232" width="256" height="24" class="n" rx="1" style="fill:rgba(255,180,84,.10);stroke:rgba(255,180,84,.4)"/>
+        <rect x="630" y="232" width="256" height="24" class="n" rx="1" style="fill:rgba(217,119,6,.10);stroke:rgba(217,119,6,.4)"/>
         <text x="758" y="248" text-anchor="middle" class="mono-t">Distributed KVCache Pool</text>
         <rect x="630" y="262" width="256" height="16" class="n-3" rx="1"/>
         <text x="758" y="274" text-anchor="middle" class="lbl-n">前缀块 · 增量块 · 页表索引</text>
@@ -893,7 +893,7 @@ p.small{margin:10px 0 0}
       <!-- transfer engine hub -->
       <g class="node">
         <rect x="360" y="330" width="470" height="38" rx="2" class="n-acc"/>
-        <text x="595" y="354" text-anchor="middle" class="mono-t" style="fill:#9ff4ff;font-size:11px">KVCache Transfer Engine · ROADM / RDMA</text>
+        <text x="595" y="354" text-anchor="middle" class="mono-t" style="fill:#0e7490;font-size:11px">KVCache Transfer Engine · ROADM / RDMA</text>
       </g>
       <path d="M420 320 L470 330" class="flow mk-cy"/>
       <path d="M540 320 L540 330" class="flow mk-cy"/>
@@ -901,7 +901,7 @@ p.small{margin:10px 0 0}
       <path d="M760 320 L720 330" class="flow mk-cy"/>
       
       <!-- decode pool -->
-      <rect x="258" y="386" width="672" height="276" rx="3" class="plane" style="fill:url(#gDecode);stroke:rgba(255,180,84,.28)"/>
+      <rect x="258" y="386" width="672" height="276" rx="3" class="plane" style="fill:url(#gDecode);stroke:rgba(217,119,6,.28)"/>
       <text x="276" y="408" class="ph">DECODING POOL · 解码池</text>
       <text x="920" y="408" text-anchor="end" class="lbl-n">TBT 优先</text>
 
@@ -915,16 +915,16 @@ p.small{margin:10px 0 0}
         <rect x="296" y="508" width="130" height="22" class="n" rx="1"/>
         <text x="361" y="523" text-anchor="middle" class="mono-t">Paged KVCache</text>
         <g>
-          <rect x="444" y="478" width="22" height="20" fill="rgba(255,180,84,.55)" stroke="rgba(255,180,84,.8)"/>
-          <rect x="470" y="478" width="22" height="20" fill="rgba(255,180,84,.55)" stroke="rgba(255,180,84,.8)"/>
-          <rect x="496" y="478" width="22" height="20" fill="rgba(255,180,84,.4)" stroke="rgba(255,180,84,.7)"/>
-          <rect x="522" y="478" width="22" height="20" fill="rgba(255,180,84,.4)" stroke="rgba(255,180,84,.7)"/>
-          <rect x="444" y="504" width="22" height="20" fill="rgba(255,180,84,.3)" stroke="rgba(255,180,84,.55)"/>
-          <rect x="470" y="504" width="22" height="20" fill="rgba(62,224,240,.3)" stroke="rgba(62,224,240,.6)"/>
+          <rect x="444" y="478" width="22" height="20" fill="rgba(217,119,6,.55)" stroke="rgba(217,119,6,.8)"/>
+          <rect x="470" y="478" width="22" height="20" fill="rgba(217,119,6,.55)" stroke="rgba(217,119,6,.8)"/>
+          <rect x="496" y="478" width="22" height="20" fill="rgba(217,119,6,.4)" stroke="rgba(217,119,6,.7)"/>
+          <rect x="522" y="478" width="22" height="20" fill="rgba(217,119,6,.4)" stroke="rgba(217,119,6,.7)"/>
+          <rect x="444" y="504" width="22" height="20" fill="rgba(217,119,6,.3)" stroke="rgba(217,119,6,.55)"/>
+          <rect x="470" y="504" width="22" height="20" fill="rgba(8,145,178,.3)" stroke="rgba(8,145,178,.6)"/>
         </g>
         <rect x="288" y="548" width="280" height="80" rx="2" class="n-3"/>
         <text x="298" y="565" class="lbl-n">CPU / DRAM / SSD</text>
-        <rect x="300" y="574" width="256" height="22" class="n" rx="1" style="fill:rgba(255,180,84,.10);stroke:rgba(255,180,84,.4)"/>
+        <rect x="300" y="574" width="256" height="22" class="n" rx="1" style="fill:rgba(217,119,6,.10);stroke:rgba(217,119,6,.4)"/>
         <text x="428" y="589" text-anchor="middle" class="mono-t">Distributed KVCache Pool</text>
         <path d="M420 538 L420 548" class="flow-a mk-a" stroke-dasharray="3 3"/>
         <text x="438" y="546" class="lbl-n">async load</text>
@@ -940,15 +940,15 @@ p.small{margin:10px 0 0}
         <rect x="626" y="508" width="130" height="22" class="n" rx="1"/>
         <text x="691" y="523" text-anchor="middle" class="mono-t">Paged KVCache</text>
         <g>
-          <rect x="774" y="478" width="22" height="20" fill="rgba(255,180,84,.55)" stroke="rgba(255,180,84,.8)"/>
-          <rect x="800" y="478" width="22" height="20" fill="rgba(255,180,84,.55)" stroke="rgba(255,180,84,.8)"/>
-          <rect x="826" y="478" width="22" height="20" fill="rgba(255,180,84,.4)" stroke="rgba(255,180,84,.7)"/>
-          <rect x="774" y="504" width="22" height="20" fill="rgba(255,180,84,.3)" stroke="rgba(255,180,84,.55)"/>
-          <rect x="800" y="504" width="22" height="20" fill="rgba(62,224,240,.3)" stroke="rgba(62,224,240,.6)"/>
+          <rect x="774" y="478" width="22" height="20" fill="rgba(217,119,6,.55)" stroke="rgba(217,119,6,.8)"/>
+          <rect x="800" y="478" width="22" height="20" fill="rgba(217,119,6,.55)" stroke="rgba(217,119,6,.8)"/>
+          <rect x="826" y="478" width="22" height="20" fill="rgba(217,119,6,.4)" stroke="rgba(217,119,6,.7)"/>
+          <rect x="774" y="504" width="22" height="20" fill="rgba(217,119,6,.3)" stroke="rgba(217,119,6,.55)"/>
+          <rect x="800" y="504" width="22" height="20" fill="rgba(8,145,178,.3)" stroke="rgba(8,145,178,.6)"/>
         </g>
         <rect x="618" y="548" width="280" height="80" rx="2" class="n-3"/>
         <text x="628" y="565" class="lbl-n">CPU / DRAM / SSD</text>
-        <rect x="630" y="574" width="256" height="22" class="n" rx="1" style="fill:rgba(255,180,84,.10);stroke:rgba(255,180,84,.4)"/>
+        <rect x="630" y="574" width="256" height="22" class="n" rx="1" style="fill:rgba(217,119,6,.10);stroke:rgba(217,119,6,.4)"/>
         <text x="758" y="589" text-anchor="middle" class="mono-t">Distributed KVCache Pool</text>
         <path d="M758 538 L758 548" class="flow-a mk-a" stroke-dasharray="3 3"/>
       </g>
@@ -963,9 +963,9 @@ p.small{margin:10px 0 0}
       <path d="M210 440 L276 500" class="wire mk-d" stroke-dasharray="3 4"/>
 
       <!-- annotations -->
-      <rect x="952" y="76" width="308" height="196" rx="2" class="n-3" style="fill:rgba(91,140,255,.05);stroke:rgba(91,140,255,.28)"/>
-      <text x="970" y="100" class="ttl" style="fill:#a9c4ff">Prefill Stage · 优化目标</text>
-      <text x="970" y="126" class="mono-t" style="fill:#c7dcff">max Cache Reuse</text>
+      <rect x="952" y="76" width="308" height="196" rx="2" class="n-3" style="fill:rgba(37,99,235,.05);stroke:rgba(37,99,235,.28)"/>
+      <text x="970" y="100" class="ttl" style="fill:#1d4ed8">Prefill Stage · 优化目标</text>
+      <text x="970" y="126" class="mono-t" style="fill:#1d4ed8">max Cache Reuse</text>
       <text x="970" y="146" class="lbl">s.t.</text>
       <text x="986" y="166" class="lbl">TTFT SLO</text>
       <text x="986" y="186" class="lbl">MFU Lower Bound（少做无用计算）</text>
@@ -973,9 +973,9 @@ p.small{margin:10px 0 0}
       <text x="970" y="236" class="lbl-n">以存储换计算：能不重算就不重算</text>
       <text x="970" y="256" class="lbl-n">Chunked Prefill + 传输重叠</text>
 
-      <rect x="952" y="420" width="308" height="196" rx="2" class="n-3" style="fill:rgba(255,180,84,.05);stroke:rgba(255,180,84,.28)"/>
-      <text x="970" y="444" class="ttl" style="fill:#ffd39a">Decoding Stage · 优化目标</text>
-      <text x="970" y="470" class="mono-t" style="fill:#ffe3bd">max Throughput</text>
+      <rect x="952" y="420" width="308" height="196" rx="2" class="n-3" style="fill:rgba(217,119,6,.05);stroke:rgba(217,119,6,.28)"/>
+      <text x="970" y="444" class="ttl" style="fill:#b45309">Decoding Stage · 优化目标</text>
+      <text x="970" y="470" class="mono-t" style="fill:#b45309">max Throughput</text>
       <text x="970" y="490" class="lbl">s.t.</text>
       <text x="986" y="510" class="lbl">TBT SLO（Token 间隔不劣化）</text>
       <text x="986" y="530" class="lbl">KVCache &lt; VRAM（不溢出到慢介质）</text>
@@ -988,8 +988,8 @@ p.small{margin:10px 0 0}
     <span><i></i>KV / 数据传输</span>
     <span><i class="a"></i>异步加载</span>
     <span><i class="d dim"></i>调度 / 控制</span>
-    <span><span class="sw" style="background:rgba(255,180,84,.55)"></span>前缀 / 已缓存块</span>
-    <span><span class="sw" style="background:rgba(62,224,240,.35)"></span>增量 / 新块</span>
+    <span><span class="sw" style="background:rgba(217,119,6,.55)"></span>前缀 / 已缓存块</span>
+    <span><span class="sw" style="background:rgba(8,145,178,.35)"></span>增量 / 新块</span>
   </div>
   <figcaption>四个资源池：Prefill Pool 负责预填充计算，KVCache Pool 由 CPU/DRAM/SSD 组成并支持跨节点存取，Decoding Pool 负责解码；Conductor 以全局视角调度三者的位置与 SLO。</figcaption>
 </figure>
@@ -1054,92 +1054,92 @@ p.small{margin:10px 0 0}
     <svg viewBox="0 0 1200 600" role="img" aria-label="PD 解耦四步工作流">
       <!-- prefill -->
       <rect x="24" y="20" width="540" height="470" rx="3" class="n-2"/>
-      <text x="44" y="46" class="ttl" style="fill:#a9c4ff">Prefill Instance</text>
+      <text x="44" y="46" class="ttl" style="fill:#1d4ed8">Prefill Instance</text>
       <text x="544" y="46" text-anchor="end" class="lbl-n">预填充 · 存前缀</text>
 
-      <rect x="44" y="62" width="500" height="184" rx="2" class="plane" style="stroke:rgba(91,140,255,.25)"/>
+      <rect x="44" y="62" width="500" height="184" rx="2" class="plane" style="stroke:rgba(37,99,235,.25)"/>
       <text x="58" y="80" class="ph">NPU</text>
       <g class="node">
         <rect x="86" y="88" width="104" height="42" rx="2" class="n n-acc"/>
-        <text x="138" y="114" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">GPU / NPU</text>
+        <text x="138" y="114" text-anchor="middle" class="mono-t" style="fill:#0e7490">GPU / NPU</text>
       </g>
-      <rect x="58" y="158" width="220" height="46" rx="2" fill="rgba(255,180,84,.24)" stroke="rgba(255,180,84,.6)"/>
-      <text x="168" y="186" text-anchor="middle" class="lbl" style="fill:#ffe3bd">Prefix KVCache</text>
-      <rect x="290" y="158" width="150" height="46" rx="2" fill="rgba(255,100,130,.20)" stroke="rgba(255,100,130,.55)"/>
-      <text x="365" y="186" text-anchor="middle" class="lbl" style="fill:#ffc2cf">Incremental KVCache</text>
+      <rect x="58" y="158" width="220" height="46" rx="2" fill="rgba(217,119,6,.24)" stroke="rgba(217,119,6,.6)"/>
+      <text x="168" y="186" text-anchor="middle" class="lbl" style="fill:#b45309">Prefix KVCache</text>
+      <rect x="290" y="158" width="150" height="46" rx="2" fill="rgba(225,29,72,.20)" stroke="rgba(225,29,72,.55)"/>
+      <text x="365" y="186" text-anchor="middle" class="lbl" style="fill:#be123c">Incremental KVCache</text>
 
       <!-- s1 reuse -->
       <path d="M120 158 L120 134" class="flow-g mk-g"/>
       <path d="M152 134 L152 158" class="flow-g mk-g"/>
-      <text x="200" y="142" class="mono-t" style="fill:#7fe0c4">s1 · 复用前缀 KV（CPU → NPU）</text>
+      <text x="200" y="142" class="mono-t" style="fill:#047857">s1 · 复用前缀 KV（CPU → NPU）</text>
 
       <!-- s2 -->
       <path d="M190 109 L365 109 L365 158" class="flow-a mk-a"/>
-      <text x="378" y="104" class="mono-t" style="fill:#ffd39a">s2 · Incremental Prefill</text>
-      <text x="378" y="118" class="lbl-n" style="font-size:9px">只算未命中部分</text>
+      <text x="378" y="104" class="mono-t" style="fill:#b45309">s2 · Incremental Prefill</text>
+      <text x="378" y="118" class="lbl-n" style="font-size:.688rem">只算未命中部分</text>
 
-      <rect x="44" y="268" width="500" height="190" rx="2" class="plane" style="stroke:rgba(91,140,255,.18)"/>
+      <rect x="44" y="268" width="500" height="190" rx="2" class="plane" style="stroke:rgba(37,99,235,.18)"/>
       <text x="58" y="286" class="ph">CPU</text>
-      <rect x="58" y="360" width="220" height="46" rx="2" fill="rgba(255,180,84,.24)" stroke="rgba(255,180,84,.6)"/>
-      <text x="168" y="388" text-anchor="middle" class="lbl" style="fill:#ffe3bd">Prefix KVCache</text>
-      <rect x="290" y="360" width="150" height="46" rx="2" fill="rgba(255,100,130,.20)" stroke="rgba(255,100,130,.55)"/>
-      <text x="365" y="388" text-anchor="middle" class="lbl" style="fill:#ffc2cf">Incremental KVCache</text>
+      <rect x="58" y="360" width="220" height="46" rx="2" fill="rgba(217,119,6,.24)" stroke="rgba(217,119,6,.6)"/>
+      <text x="168" y="388" text-anchor="middle" class="lbl" style="fill:#b45309">Prefix KVCache</text>
+      <rect x="290" y="360" width="150" height="46" rx="2" fill="rgba(225,29,72,.20)" stroke="rgba(225,29,72,.55)"/>
+      <text x="365" y="388" text-anchor="middle" class="lbl" style="fill:#be123c">Incremental KVCache</text>
 
       <!-- layerwise arrows -->
       <path d="M300 204 C330 240 330 300 300 360" class="flow mk-cy" stroke-dasharray="4 4"/>
       <path d="M340 360 C370 300 370 240 340 204" class="flow mk-cy" stroke-dasharray="4 4"/>
       <text x="392" y="258" class="mono-t">Layer-wise</text>
-      <text x="392" y="274" class="lbl-n" style="font-size:9px">Load and Store</text>
-      <text x="392" y="290" class="lbl-n" style="font-size:9px">逐层回写 CPU，计算不等待</text>
+      <text x="392" y="274" class="lbl-n" style="font-size:.688rem">Load and Store</text>
+      <text x="392" y="290" class="lbl-n" style="font-size:.688rem">逐层回写 CPU，计算不等待</text>
 
       <!-- decode -->
       <rect x="624" y="20" width="552" height="470" rx="3" class="n-2"/>
-      <text x="644" y="46" class="ttl" style="fill:#ffd39a">Decoding Instance</text>
+      <text x="644" y="46" class="ttl" style="fill:#b45309">Decoding Instance</text>
       <text x="1156" y="46" text-anchor="end" class="lbl-n">解码 · 消费全量 KV</text>
 
-      <rect x="644" y="62" width="512" height="184" rx="2" class="plane" style="stroke:rgba(255,180,84,.22)"/>
+      <rect x="644" y="62" width="512" height="184" rx="2" class="plane" style="stroke:rgba(217,119,6,.22)"/>
       <text x="658" y="80" class="ph">NPU</text>
       <g class="node">
         <rect x="700" y="88" width="104" height="42" rx="2" class="n n-am"/>
-        <text x="752" y="114" text-anchor="middle" class="mono-t" style="fill:#ffd39a">GPU / NPU</text>
+        <text x="752" y="114" text-anchor="middle" class="mono-t" style="fill:#b45309">GPU / NPU</text>
       </g>
-      <rect x="700" y="162" width="330" height="46" rx="2" fill="rgba(255,180,84,.24)" stroke="rgba(255,180,84,.6)"/>
-      <text x="865" y="190" text-anchor="middle" class="lbl" style="fill:#ffe3bd">Full KVCache</text>
+      <rect x="700" y="162" width="330" height="46" rx="2" fill="rgba(217,119,6,.24)" stroke="rgba(217,119,6,.6)"/>
+      <text x="865" y="190" text-anchor="middle" class="lbl" style="fill:#b45309">Full KVCache</text>
       <path d="M865 162 L865 134 L804 134" class="flow-a mk-a"/>
-      <text x="880" y="150" class="mono-t" style="fill:#ffd39a">s4 · Decoding</text>
-      <text x="880" y="166" class="lbl-n" style="font-size:9px">Continuous Batching</text>
+      <text x="880" y="150" class="mono-t" style="fill:#b45309">s4 · Decoding</text>
+      <text x="880" y="166" class="lbl-n" style="font-size:.688rem">Continuous Batching</text>
       <path d="M1046 114 L1092 114" class="flow-g mk-g"/>
-      <text x="1052" y="104" class="mono-t" style="fill:#7fe0c4">tokens</text>
+      <text x="1052" y="104" class="mono-t" style="fill:#047857">tokens</text>
 
-      <rect x="644" y="268" width="512" height="190" rx="2" class="plane" style="stroke:rgba(255,180,84,.16)"/>
+      <rect x="644" y="268" width="512" height="190" rx="2" class="plane" style="stroke:rgba(217,119,6,.16)"/>
       <text x="658" y="286" class="ph">CPU</text>
-      <rect x="700" y="368" width="330" height="46" rx="2" fill="rgba(255,180,84,.24)" stroke="rgba(255,180,84,.6)"/>
-      <text x="865" y="396" text-anchor="middle" class="lbl" style="fill:#ffe3bd">Full KVCache</text>
+      <rect x="700" y="368" width="330" height="46" rx="2" fill="rgba(217,119,6,.24)" stroke="rgba(217,119,6,.6)"/>
+      <text x="865" y="396" text-anchor="middle" class="lbl" style="fill:#b45309">Full KVCache</text>
       <path d="M1030 368 C1060 330 1060 250 1030 208" class="flow mk-cy"/>
       <text x="1018" y="300" text-anchor="end" class="mono-t">Async Load</text>
-      <text x="1018" y="316" text-anchor="end" class="lbl-n" style="font-size:9px">全部到达后入批处理队列</text>
+      <text x="1018" y="316" text-anchor="end" class="lbl-n" style="font-size:.688rem">全部到达后入批处理队列</text>
 
       <!-- s3 transfer -->
       <path d="M168 406 L168 490 L865 490 L865 414" class="flow mk-cy" stroke-width="1.7"/>
       <path d="M365 406 L365 470 L865 470" class="flow mk-cy" stroke-width="1.4" opacity=".55"/>
       <rect x="402" y="476" width="230" height="30" rx="1" class="n-3"/>
-      <text x="517" y="496" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">s3 · KVCache Transfer</text>
+      <text x="517" y="496" text-anchor="middle" class="mono-t" style="fill:#0e7490">s3 · KVCache Transfer</text>
       <text x="168" y="512" class="lbl-n">Messenger 异步传输，与 Prefill 计算重叠</text>
       <text x="880" y="512" class="lbl-n">GPUDirect RDMA / HCCS</text>
 
       <!-- step chips -->
       <g>
-        <circle cx="40" cy="540" r="9" fill="rgba(47,227,165,.16)" stroke="rgba(47,227,165,.6)"/>
-        <text x="40" y="544" text-anchor="middle" class="mono-t" style="fill:#7fe0c4;font-size:9px">1</text>
+        <circle cx="40" cy="540" r="9" fill="rgba(5,150,105,.16)" stroke="rgba(5,150,105,.6)"/>
+        <text x="40" y="544" text-anchor="middle" class="mono-t" style="fill:#047857;font-size:.688rem">1</text>
         <text x="58" y="544" class="lbl">复用前缀 KV</text>
-        <circle cx="230" cy="540" r="9" fill="rgba(255,180,84,.16)" stroke="rgba(255,180,84,.6)"/>
-        <text x="230" y="544" text-anchor="middle" class="mono-t" style="fill:#ffd39a;font-size:9px">2</text>
+        <circle cx="230" cy="540" r="9" fill="rgba(217,119,6,.16)" stroke="rgba(217,119,6,.6)"/>
+        <text x="230" y="544" text-anchor="middle" class="mono-t" style="fill:#b45309;font-size:.688rem">2</text>
         <text x="248" y="544" class="lbl">增量计算</text>
-        <circle cx="400" cy="540" r="9" fill="rgba(62,224,240,.16)" stroke="rgba(62,224,240,.6)"/>
-        <text x="400" y="544" text-anchor="middle" class="mono-t" style="fill:#9ff4ff;font-size:9px">3</text>
+        <circle cx="400" cy="540" r="9" fill="rgba(8,145,178,.16)" stroke="rgba(8,145,178,.6)"/>
+        <text x="400" y="544" text-anchor="middle" class="mono-t" style="fill:#0e7490;font-size:.688rem">3</text>
         <text x="418" y="544" class="lbl">跨节点传输</text>
-        <circle cx="590" cy="540" r="9" fill="rgba(255,180,84,.16)" stroke="rgba(255,180,84,.6)"/>
-        <text x="590" y="544" text-anchor="middle" class="mono-t" style="fill:#ffd39a;font-size:9px">4</text>
+        <circle cx="590" cy="540" r="9" fill="rgba(217,119,6,.16)" stroke="rgba(217,119,6,.6)"/>
+        <text x="590" y="544" text-anchor="middle" class="mono-t" style="fill:#b45309;font-size:.688rem">4</text>
         <text x="608" y="544" class="lbl">解码生成</text>
       </g>
     </svg>
@@ -1177,20 +1177,20 @@ p.small{margin:10px 0 0}
   <div class="fig-canvas">
     <svg viewBox="0 0 1200 640" role="img" aria-label="KVCache 块哈希与前缀匹配">
       <!-- token blocks -->
-      <text x="30" y="34" class="mono-t" style="fill:#7b99b7">TOKEN BLOCKS</text>
+      <text x="30" y="34" class="mono-t" style="fill:#64748b">TOKEN BLOCKS</text>
       <g>
-        <rect x="30" y="44" width="90" height="34" rx="1" fill="rgba(255,180,84,.22)" stroke="rgba(255,180,84,.55)"/>
-        <text x="75" y="66" text-anchor="middle" class="mono-t" style="fill:#ffe3bd">a</text>
-        <rect x="126" y="44" width="90" height="34" rx="1" fill="rgba(255,180,84,.22)" stroke="rgba(255,180,84,.55)"/>
-        <text x="171" y="66" text-anchor="middle" class="mono-t" style="fill:#ffe3bd">b</text>
-        <rect x="222" y="44" width="90" height="34" rx="1" fill="rgba(255,180,84,.22)" stroke="rgba(255,180,84,.55)"/>
-        <text x="267" y="66" text-anchor="middle" class="mono-t" style="fill:#ffe3bd">c</text>
-        <rect x="318" y="44" width="90" height="34" rx="1" fill="rgba(255,180,84,.22)" stroke="rgba(255,180,84,.55)"/>
-        <text x="363" y="66" text-anchor="middle" class="mono-t" style="fill:#ffe3bd">d</text>
-        <rect x="414" y="44" width="90" height="34" rx="1" fill="rgba(255,180,84,.22)" stroke="rgba(255,180,84,.55)"/>
-        <text x="459" y="66" text-anchor="middle" class="mono-t" style="fill:#ffe3bd">e</text>
-        <rect x="510" y="44" width="90" height="34" rx="1" fill="rgba(255,100,130,.2)" stroke="rgba(255,100,130,.55)"/>
-        <text x="555" y="66" text-anchor="middle" class="mono-t" style="fill:#ffc2cf">f</text>
+        <rect x="30" y="44" width="90" height="34" rx="1" fill="rgba(217,119,6,.22)" stroke="rgba(217,119,6,.55)"/>
+        <text x="75" y="66" text-anchor="middle" class="mono-t" style="fill:#b45309">a</text>
+        <rect x="126" y="44" width="90" height="34" rx="1" fill="rgba(217,119,6,.22)" stroke="rgba(217,119,6,.55)"/>
+        <text x="171" y="66" text-anchor="middle" class="mono-t" style="fill:#b45309">b</text>
+        <rect x="222" y="44" width="90" height="34" rx="1" fill="rgba(217,119,6,.22)" stroke="rgba(217,119,6,.55)"/>
+        <text x="267" y="66" text-anchor="middle" class="mono-t" style="fill:#b45309">c</text>
+        <rect x="318" y="44" width="90" height="34" rx="1" fill="rgba(217,119,6,.22)" stroke="rgba(217,119,6,.55)"/>
+        <text x="363" y="66" text-anchor="middle" class="mono-t" style="fill:#b45309">d</text>
+        <rect x="414" y="44" width="90" height="34" rx="1" fill="rgba(217,119,6,.22)" stroke="rgba(217,119,6,.55)"/>
+        <text x="459" y="66" text-anchor="middle" class="mono-t" style="fill:#b45309">e</text>
+        <rect x="510" y="44" width="90" height="34" rx="1" fill="rgba(225,29,72,.2)" stroke="rgba(225,29,72,.55)"/>
+        <text x="555" y="66" text-anchor="middle" class="mono-t" style="fill:#be123c">f</text>
         <rect x="606" y="44" width="90" height="34" rx="1" class="n"/>
         <text x="651" y="66" text-anchor="middle" class="mono-t">g</text>
         <rect x="702" y="44" width="90" height="34" rx="1" class="n"/>
@@ -1206,7 +1206,7 @@ p.small{margin:10px 0 0}
         <g><rect x="352" y="118" width="166" height="34" rx="1" class="n-3" stroke-dasharray="4 3"/><text x="435" y="140" text-anchor="middle" class="mono-t">C = Hash(B+c)</text></g>
         <g><rect x="524" y="118" width="166" height="34" rx="1" class="n-3" stroke-dasharray="4 3"/><text x="607" y="140" text-anchor="middle" class="mono-t">D = Hash(C+d)</text></g>
         <g><rect x="696" y="118" width="166" height="34" rx="1" class="n-3" stroke-dasharray="4 3"/><text x="779" y="140" text-anchor="middle" class="mono-t">E = Hash(D+e)</text></g>
-        <g><rect x="868" y="118" width="180" height="34" rx="1" class="n-ro" stroke-dasharray="4 3"/><text x="958" y="140" text-anchor="middle" class="mono-t" style="fill:#ffc2cf">F = Hash(E+f)</text></g>
+        <g><rect x="868" y="118" width="180" height="34" rx="1" class="n-ro" stroke-dasharray="4 3"/><text x="958" y="140" text-anchor="middle" class="mono-t" style="fill:#be123c">F = Hash(E+f)</text></g>
         <path d="M75 78 L99 118" class="wire"/>
         <path d="M171 78 L263 118" class="wire"/>
         <path d="M267 78 L435 118" class="wire"/>
@@ -1217,29 +1217,29 @@ p.small{margin:10px 0 0}
 
       <!-- verdicts -->
       <g>
-        <text x="99" y="180" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">MATCH ✓</text>
-        <text x="263" y="180" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">MATCH ✓</text>
-        <text x="435" y="180" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">MATCH ✓</text>
-        <text x="607" y="180" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">MATCH ✓</text>
-        <text x="779" y="180" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">MATCH ✓</text>
-        <text x="958" y="180" text-anchor="middle" class="mono-t" style="fill:#ff9aab">MISMATCH ✗</text>
+        <text x="99" y="180" text-anchor="middle" class="mono-t" style="fill:#047857">MATCH ✓</text>
+        <text x="263" y="180" text-anchor="middle" class="mono-t" style="fill:#047857">MATCH ✓</text>
+        <text x="435" y="180" text-anchor="middle" class="mono-t" style="fill:#047857">MATCH ✓</text>
+        <text x="607" y="180" text-anchor="middle" class="mono-t" style="fill:#047857">MATCH ✓</text>
+        <text x="779" y="180" text-anchor="middle" class="mono-t" style="fill:#047857">MATCH ✓</text>
+        <text x="958" y="180" text-anchor="middle" class="mono-t" style="fill:#be123c">MISMATCH ✗</text>
       </g>
       <path d="M24 192 L1048 192" class="dashed"/>
 
       <!-- pool grid -->
-      <text x="30" y="222" class="mono-t" style="fill:#7b99b7">CPU KV CACHE POOL · 分页块</text>
+      <text x="30" y="222" class="mono-t" style="fill:#64748b">CPU KV CACHE POOL · 分页块</text>
       <g>
         <!-- row 1 yellow -->
-        <rect x="30" y="232" width="126" height="56" fill="rgba(255,180,84,.16)" stroke="rgba(255,180,84,.5)"/><text x="93" y="266" text-anchor="middle" class="mono-t">A</text>
-        <rect x="158" y="232" width="126" height="56" fill="rgba(255,180,84,.16)" stroke="rgba(255,180,84,.5)"/><text x="221" y="266" text-anchor="middle" class="mono-t">B</text>
-        <rect x="286" y="232" width="126" height="56" fill="rgba(255,180,84,.16)" stroke="rgba(255,180,84,.5)"/><text x="349" y="266" text-anchor="middle" class="mono-t">C</text>
-        <rect x="414" y="232" width="126" height="56" fill="rgba(255,180,84,.16)" stroke="rgba(255,180,84,.5)"/><text x="477" y="266" text-anchor="middle" class="mono-t">D</text>
-        <rect x="542" y="232" width="126" height="56" fill="rgba(255,180,84,.16)" stroke="rgba(255,180,84,.5)"/><text x="605" y="266" text-anchor="middle" class="mono-t">E</text>
+        <rect x="30" y="232" width="126" height="56" fill="rgba(217,119,6,.16)" stroke="rgba(217,119,6,.5)"/><text x="93" y="266" text-anchor="middle" class="mono-t">A</text>
+        <rect x="158" y="232" width="126" height="56" fill="rgba(217,119,6,.16)" stroke="rgba(217,119,6,.5)"/><text x="221" y="266" text-anchor="middle" class="mono-t">B</text>
+        <rect x="286" y="232" width="126" height="56" fill="rgba(217,119,6,.16)" stroke="rgba(217,119,6,.5)"/><text x="349" y="266" text-anchor="middle" class="mono-t">C</text>
+        <rect x="414" y="232" width="126" height="56" fill="rgba(217,119,6,.16)" stroke="rgba(217,119,6,.5)"/><text x="477" y="266" text-anchor="middle" class="mono-t">D</text>
+        <rect x="542" y="232" width="126" height="56" fill="rgba(217,119,6,.16)" stroke="rgba(217,119,6,.5)"/><text x="605" y="266" text-anchor="middle" class="mono-t">E</text>
         <!-- row 2 pink -->
-        <rect x="30" y="290" width="126" height="56" fill="rgba(255,100,130,.20)" stroke="rgba(255,100,130,.55)"/><text x="93" y="324" text-anchor="middle" class="mono-t">F</text>
-        <rect x="158" y="290" width="126" height="56" fill="rgba(255,100,130,.20)" stroke="rgba(255,100,130,.55)"/><text x="221" y="324" text-anchor="middle" class="mono-t">G</text>
-        <rect x="286" y="290" width="126" height="56" fill="rgba(255,100,130,.20)" stroke="rgba(255,100,130,.55)"/><text x="349" y="324" text-anchor="middle" class="mono-t">H</text>
-        <rect x="414" y="290" width="126" height="56" fill="rgba(255,100,130,.20)" stroke="rgba(255,100,130,.55)"/><text x="477" y="324" text-anchor="middle" class="mono-t">I</text>
+        <rect x="30" y="290" width="126" height="56" fill="rgba(225,29,72,.20)" stroke="rgba(225,29,72,.55)"/><text x="93" y="324" text-anchor="middle" class="mono-t">F</text>
+        <rect x="158" y="290" width="126" height="56" fill="rgba(225,29,72,.20)" stroke="rgba(225,29,72,.55)"/><text x="221" y="324" text-anchor="middle" class="mono-t">G</text>
+        <rect x="286" y="290" width="126" height="56" fill="rgba(225,29,72,.20)" stroke="rgba(225,29,72,.55)"/><text x="349" y="324" text-anchor="middle" class="mono-t">H</text>
+        <rect x="414" y="290" width="126" height="56" fill="rgba(225,29,72,.20)" stroke="rgba(225,29,72,.55)"/><text x="477" y="324" text-anchor="middle" class="mono-t">I</text>
         <rect x="542" y="290" width="126" height="56" class="n-3" stroke-dasharray="3 3"/><text x="605" y="324" text-anchor="middle" class="lbl-n">未分配</text>
         <!-- row 3 gray -->
         <rect x="30" y="348" width="126" height="56" class="n-3" stroke-dasharray="3 3"/><text x="93" y="382" text-anchor="middle" class="lbl-n">未分配</text>
@@ -1251,9 +1251,9 @@ p.small{margin:10px 0 0}
 
       <!-- legend -->
       <g>
-        <text x="700" y="240" class="mono-t" style="fill:#7b99b7">图例</text>
-        <rect x="700" y="252" width="14" height="14" fill="rgba(255,180,84,.2)" stroke="rgba(255,180,84,.55)"/><text x="722" y="264" class="lbl">已缓存前缀块</text>
-        <rect x="700" y="276" width="14" height="14" fill="rgba(255,100,130,.18)" stroke="rgba(255,100,130,.55)"/><text x="722" y="288" class="lbl">增量缓存块</text>
+        <text x="700" y="240" class="mono-t" style="fill:#64748b">图例</text>
+        <rect x="700" y="252" width="14" height="14" fill="rgba(217,119,6,.2)" stroke="rgba(217,119,6,.55)"/><text x="722" y="264" class="lbl">已缓存前缀块</text>
+        <rect x="700" y="276" width="14" height="14" fill="rgba(225,29,72,.18)" stroke="rgba(225,29,72,.55)"/><text x="722" y="288" class="lbl">增量缓存块</text>
         <rect x="700" y="300" width="14" height="14" class="n-3" stroke-dasharray="3 2"/><text x="722" y="312" class="lbl">未分配区域</text>
         <text x="700" y="348" class="lbl-n">每块 hash = 自身哈希 + 前缀哈希</text>
         <text x="700" y="366" class="lbl-n">a→e 命中，f 不匹配 → 从 f 起增量</text>
@@ -1262,32 +1262,32 @@ p.small{margin:10px 0 0}
 
       <!-- bottom actors -->
       <rect x="30" y="500" width="180" height="56" rx="2" class="n n-acc"/>
-      <text x="120" y="523" text-anchor="middle" class="lbl" style="fill:#9ff4ff">Prefill Instance</text>
+      <text x="120" y="523" text-anchor="middle" class="lbl" style="fill:#0e7490">Prefill Instance</text>
       <text x="120" y="542" text-anchor="middle" class="lbl-n">负责预填充 KVCache</text>
 
       <rect x="330" y="500" width="160" height="56" rx="2" class="n n-acc"/>
-      <text x="410" y="523" text-anchor="middle" class="lbl" style="fill:#9ff4ff">Messenger</text>
+      <text x="410" y="523" text-anchor="middle" class="lbl" style="fill:#0e7490">Messenger</text>
       <text x="410" y="542" text-anchor="middle" class="lbl-n">CPU ↔ NPU · NPUDirect</text>
 
       <rect x="610" y="500" width="160" height="56" rx="2" class="n n-acc"/>
-      <text x="690" y="523" text-anchor="middle" class="lbl" style="fill:#9ff4ff">Messenger</text>
+      <text x="690" y="523" text-anchor="middle" class="lbl" style="fill:#0e7490">Messenger</text>
       <text x="690" y="542" text-anchor="middle" class="lbl-n">跨机传输</text>
 
       <rect x="890" y="500" width="190" height="56" rx="2" class="n n-am"/>
-      <text x="985" y="523" text-anchor="middle" class="lbl" style="fill:#ffd39a">Decoding Instance</text>
+      <text x="985" y="523" text-anchor="middle" class="lbl" style="fill:#b45309">Decoding Instance</text>
       <text x="985" y="542" text-anchor="middle" class="lbl-n">加载 KVCache 用于推理</text>
 
       <!-- actor links -->
       <path d="M120 500 L120 432" class="flow mk-cy"/>
       <text x="128" y="474" class="mono-t">Store KVCache ↑ / Load KVCache ↓</text>
       <path d="M196 470 L410 500" class="wire mk-d" stroke-dasharray="3 3"/>
-      <text x="252" y="492" class="lbl-n" style="font-size:9px">Read KVCache</text>
+      <text x="252" y="492" class="lbl-n" style="font-size:.688rem">Read KVCache</text>
       <path d="M410 500 L410 432" class="flow-v mk-v"/>
-      <text x="418" y="470" class="mono-t" style="fill:#cbb8ff">Read KVCache</text>
+      <text x="418" y="470" class="mono-t" style="fill:#6d28d9">Read KVCache</text>
       <path d="M490 528 L610 528" class="flow mk-cy"/>
       <text x="550" y="520" text-anchor="middle" class="mono-t">Transfer KVCache</text>
       <path d="M690 500 L690 432" class="flow-v mk-v"/>
-      <text x="698" y="474" class="mono-t" style="fill:#cbb8ff">Write KVCache ↑</text>
+      <text x="698" y="474" class="mono-t" style="fill:#6d28d9">Write KVCache ↑</text>
       <path d="M770 528 L890 528" class="flow mk-cy"/>
       <text x="830" y="520" text-anchor="middle" class="mono-t">Load KVCache</text>
       <text x="30" y="600" class="lbl-n">Conductor 全局管理复用 / 复制 / 置换；Messenger 负责 CPU↔NPU 与跨机搬运，使用 NPUDirect RDMA 加速。</text>
@@ -1348,15 +1348,15 @@ p.small{margin:10px 0 0}
       <text x="119" y="184" text-anchor="middle" class="mono-t">Multi-NIC Policy</text>
 
       <rect x="44" y="212" width="380" height="238" rx="2" class="n-3"/>
-      <text x="58" y="232" class="mono-t" style="fill:#8fdcea">RAM Segment 0</text>
-      <g class="mono-t" style="font-size:9px">
+      <text x="58" y="232" class="mono-t" style="fill:#0e7490">RAM Segment 0</text>
+      <g class="mono-t" style="font-size:.688rem">
         <rect x="56" y="242" width="356" height="22" class="n-3"/><text x="234" y="257" text-anchor="middle" class="lbl-n">… not registered …</text>
-        <rect x="56" y="268" width="356" height="22" fill="rgba(255,180,84,.14)" stroke="rgba(255,180,84,.4)"/><text x="234" y="283" text-anchor="middle" style="fill:#ffe3bd">Buffer 0 · Socket 0 DRAM</text>
+        <rect x="56" y="268" width="356" height="22" fill="rgba(217,119,6,.14)" stroke="rgba(217,119,6,.4)"/><text x="234" y="283" text-anchor="middle" style="fill:#b45309">Buffer 0 · Socket 0 DRAM</text>
         <rect x="56" y="294" width="356" height="22" class="n-3"/><text x="234" y="309" text-anchor="middle" class="lbl-n">… not registered …</text>
-        <rect x="56" y="320" width="356" height="22" fill="rgba(255,180,84,.14)" stroke="rgba(255,180,84,.4)"/><text x="234" y="335" text-anchor="middle" style="fill:#ffe3bd">Buffer 1 · Socket 1 DRAM</text>
+        <rect x="56" y="320" width="356" height="22" fill="rgba(217,119,6,.14)" stroke="rgba(217,119,6,.4)"/><text x="234" y="335" text-anchor="middle" style="fill:#b45309">Buffer 1 · Socket 1 DRAM</text>
         <rect x="56" y="346" width="356" height="22" class="n-3"/><text x="234" y="361" text-anchor="middle" class="lbl-n">… not registered …</text>
-        <rect x="56" y="372" width="356" height="22" fill="rgba(62,224,240,.12)" stroke="rgba(62,224,240,.4)"/><text x="234" y="387" text-anchor="middle" style="fill:#9ff4ff">Buffer 2 · GPU 0 VRAM (HBM)</text>
-        <rect x="56" y="398" width="356" height="22" fill="rgba(62,224,240,.12)" stroke="rgba(62,224,240,.4)"/><text x="234" y="413" text-anchor="middle" style="fill:#9ff4ff">Buffer 3 · GPU 1 VRAM (HBM)</text>
+        <rect x="56" y="372" width="356" height="22" fill="rgba(8,145,178,.12)" stroke="rgba(8,145,178,.4)"/><text x="234" y="387" text-anchor="middle" style="fill:#0e7490">Buffer 2 · GPU 0 VRAM (HBM)</text>
+        <rect x="56" y="398" width="356" height="22" fill="rgba(8,145,178,.12)" stroke="rgba(8,145,178,.4)"/><text x="234" y="413" text-anchor="middle" style="fill:#0e7490">Buffer 3 · GPU 1 VRAM (HBM)</text>
         <rect x="56" y="424" width="356" height="18" class="n-3"/><text x="234" y="437" text-anchor="middle" class="lbl-n">… not registered …</text>
       </g>
 
@@ -1364,14 +1364,14 @@ p.small{margin:10px 0 0}
       <path d="M446 278 L470 278" class="flow mk-cy"/>
       <path d="M470 300 L446 300" class="flow mk-cy"/>
       <rect x="474" y="258" width="158" height="64" rx="2" class="n-acc"/>
-      <text x="553" y="282" text-anchor="middle" class="ttl" style="fill:#9ff4ff">BatchTransfer</text>
+      <text x="553" y="282" text-anchor="middle" class="ttl" style="fill:#0e7490">BatchTransfer</text>
       <text x="553" y="302" text-anchor="middle" class="mono-t">Read / Write</text>
 
       <!-- right segments -->
       <g class="node">
         <rect x="760" y="60" width="230" height="26" rx="1" class="n" style="opacity:.55"/>
         <rect x="748" y="70" width="230" height="26" rx="1" class="n" style="opacity:.75"/>
-        <rect x="736" y="80" width="230" height="40" rx="1" class="n" style="fill:rgba(255,180,84,.10);stroke:rgba(255,180,84,.45)"/>
+        <rect x="736" y="80" width="230" height="40" rx="1" class="n" style="fill:rgba(217,119,6,.10);stroke:rgba(217,119,6,.45)"/>
         <text x="851" y="102" text-anchor="middle" class="mono-t">DRAM Buffer · RAM Segment 1</text>
         <path d="M632 272 C680 240 700 120 736 104" class="flow-a mk-a"/>
         <text x="736" y="140" class="lbl">RDMA</text>
@@ -1380,7 +1380,7 @@ p.small{margin:10px 0 0}
       <g class="node">
         <rect x="760" y="204" width="230" height="26" rx="1" class="n" style="opacity:.55"/>
         <rect x="748" y="214" width="230" height="26" rx="1" class="n" style="opacity:.75"/>
-        <rect x="736" y="224" width="230" height="40" rx="1" class="n" style="fill:rgba(62,224,240,.10);stroke:rgba(62,224,240,.45)"/>
+        <rect x="736" y="224" width="230" height="40" rx="1" class="n" style="fill:rgba(8,145,178,.10);stroke:rgba(8,145,178,.45)"/>
         <text x="851" y="246" text-anchor="middle" class="mono-t">VRAM Buffer · RAM Segment 2</text>
         <path d="M632 290 L736 244" class="flow mk-cy"/>
         <text x="736" y="284" class="lbl">GPUDirect RDMA</text>
@@ -1410,20 +1410,20 @@ p.small{margin:10px 0 0}
   <div class="fig-canvas">
     <svg viewBox="0 0 1200 660" role="img" aria-label="昇腾传输路径">
       <!-- node A -->
-      <rect x="20" y="34" width="560" height="440" rx="3" class="plane" style="stroke:rgba(62,224,240,.22)"/>
+      <rect x="20" y="34" width="560" height="440" rx="3" class="plane" style="stroke:rgba(8,145,178,.22)"/>
       <text x="40" y="58" class="ph">NODE A</text>
 
       <rect x="50" y="94" width="170" height="78" rx="2" class="n n-acc"/>
-      <text x="135" y="120" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">NPU 0</text>
+      <text x="135" y="120" text-anchor="middle" class="mono-t" style="fill:#0e7490">NPU 0</text>
       <text x="135" y="140" text-anchor="middle" class="lbl">HBM</text>
       <text x="135" y="158" text-anchor="middle" class="lbl-n">本地显存</text>
 
       <rect x="250" y="94" width="170" height="78" rx="2" class="n n-acc"/>
-      <text x="335" y="120" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">NPU 1</text>
+      <text x="335" y="120" text-anchor="middle" class="mono-t" style="fill:#0e7490">NPU 1</text>
       <text x="335" y="140" text-anchor="middle" class="lbl">HBM</text>
 
       <path d="M220 122 L250 122" class="flow-g mk-g mk-g-s"/>
-      <text x="235" y="86" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">HCCS</text>
+      <text x="235" y="86" text-anchor="middle" class="mono-t" style="fill:#047857">HCCS</text>
       <text x="235" y="186" text-anchor="middle" class="lbl-n">① D2D 拷贝</text>
 
       <rect x="50" y="300" width="390" height="118" rx="2" class="n-2"/>
@@ -1432,7 +1432,7 @@ p.small{margin:10px 0 0}
       <text x="141" y="360" text-anchor="middle" class="lbl">主机内存</text>
       <text x="141" y="378" text-anchor="middle" class="lbl-n">源 / 目标</text>
       <rect x="248" y="334" width="170" height="64" rx="1" class="n-am"/>
-      <text x="333" y="358" text-anchor="middle" class="lbl" style="fill:#ffd39a">bounce buffer</text>
+      <text x="333" y="358" text-anchor="middle" class="lbl" style="fill:#b45309">bounce buffer</text>
       <text x="333" y="378" text-anchor="middle" class="lbl-n">CPU 中转缓冲区</text>
 
       <rect x="466" y="196" width="96" height="104" rx="2" class="n-2"/>
@@ -1446,14 +1446,14 @@ p.small{margin:10px 0 0}
       <text x="143" y="264" class="lbl-n">② PCIe · aclrtMemcpyAsync</text>
       <path d="M240 337 L248 337" class="flow-a mk-a"/>
       <path d="M418 366 L466 300" class="flow-a mk-a"/>
-      <text x="430" y="352" class="lbl-n" style="fill:#ffd39a">④ 中转</text>
+      <text x="430" y="352" class="lbl-n" style="fill:#b45309">④ 中转</text>
 
       <!-- node B -->
-      <rect x="660" y="34" width="520" height="440" rx="3" class="plane" style="stroke:rgba(62,224,240,.22)"/>
+      <rect x="660" y="34" width="520" height="440" rx="3" class="plane" style="stroke:rgba(8,145,178,.22)"/>
       <text x="680" y="58" class="ph">NODE B</text>
 
       <rect x="700" y="94" width="180" height="78" rx="2" class="n n-acc"/>
-      <text x="790" y="120" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">NPU 0</text>
+      <text x="790" y="120" text-anchor="middle" class="mono-t" style="fill:#0e7490">NPU 0</text>
       <text x="790" y="140" text-anchor="middle" class="lbl">HBM</text>
 
       <rect x="700" y="300" width="300" height="118" rx="2" class="n-2"/>
@@ -1461,14 +1461,14 @@ p.small{margin:10px 0 0}
       <rect x="716" y="334" width="150" height="64" rx="1" class="n-3"/>
       <text x="791" y="360" text-anchor="middle" class="lbl">主机内存</text>
       <rect x="888" y="334" width="96" height="64" rx="1" class="n-am"/>
-      <text x="936" y="370" text-anchor="middle" class="lbl-n" style="fill:#ffd39a">bounce</text>
+      <text x="936" y="370" text-anchor="middle" class="lbl-n" style="fill:#b45309">bounce</text>
 
       <rect x="1020" y="196" width="96" height="104" rx="2" class="n-2"/>
       <text x="1068" y="222" text-anchor="middle" class="mono-t">RDMA</text>
       <text x="1068" y="242" text-anchor="middle" class="mono-t">NIC</text>
 
       <path d="M562 248 L1020 248" class="flow mk-cy" stroke-width="1.9"/>
-      <text x="791" y="238" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">RoCE / RDMA · READ / WRITE</text>
+      <text x="791" y="238" text-anchor="middle" class="mono-t" style="fill:#0e7490">RoCE / RDMA · READ / WRITE</text>
       <path d="M1068 196 L830 172" class="wire mk-d"/>
       <text x="1000" y="168" class="lbl-n">HBM 不可被标准网卡直接寻址</text>
       <path d="M790 172 L790 300" class="flow mk-cy"/>
@@ -1477,21 +1477,21 @@ p.small{margin:10px 0 0}
 
       <!-- nvme -->
       <rect x="478" y="540" width="170" height="62" rx="2" class="n-vi"/>
-      <text x="563" y="566" text-anchor="middle" class="lbl" style="fill:#cbb8ff">NVMe SSD</text>
+      <text x="563" y="566" text-anchor="middle" class="lbl" style="fill:#6d28d9">NVMe SSD</text>
       <text x="563" y="586" text-anchor="middle" class="lbl-n">File Segment · NVMeoF</text>
       <path d="M850 418 L620 540" class="flow-v mk-v"/>
-      <text x="742" y="496" class="lbl" style="fill:#cbb8ff">⑤ GPUDirect Storage</text>
+      <text x="742" y="496" class="lbl" style="fill:#6d28d9">⑤ GPUDirect Storage</text>
       <text x="742" y="514" class="lbl-n">PCIe 直达 DRAM/VRAM，绕过 CPU 拷贝</text>
 
       <!-- numbered legend -->
       <g>
-        <circle cx="40" cy="618" r="9" fill="rgba(47,227,165,.14)" stroke="rgba(47,227,165,.55)"/><text x="40" y="622" text-anchor="middle" class="mono-t" style="fill:#7fe0c4;font-size:9px">1</text>
+        <circle cx="40" cy="618" r="9" fill="rgba(5,150,105,.14)" stroke="rgba(5,150,105,.55)"/><text x="40" y="622" text-anchor="middle" class="mono-t" style="fill:#047857;font-size:.688rem">1</text>
         <text x="56" y="622" class="lbl-n">节点内 HBM↔HBM：HCCS D2D（最低延迟）</text>
-        <circle cx="330" cy="618" r="9" fill="rgba(62,224,240,.14)" stroke="rgba(62,224,240,.55)"/><text x="330" y="622" text-anchor="middle" class="mono-t" style="fill:#9ff4ff;font-size:9px">2</text>
+        <circle cx="330" cy="618" r="9" fill="rgba(8,145,178,.14)" stroke="rgba(8,145,178,.55)"/><text x="330" y="622" text-anchor="middle" class="mono-t" style="fill:#0e7490;font-size:.688rem">2</text>
         <text x="346" y="622" class="lbl-n">节点内 HBM↔CPU：PCIe H2D/D2H</text>
-        <circle cx="620" cy="618" r="9" fill="rgba(62,224,240,.14)" stroke="rgba(62,224,240,.55)"/><text x="620" y="622" text-anchor="middle" class="mono-t" style="fill:#9ff4ff;font-size:9px">3</text>
+        <circle cx="620" cy="618" r="9" fill="rgba(8,145,178,.14)" stroke="rgba(8,145,178,.55)"/><text x="620" y="622" text-anchor="middle" class="mono-t" style="fill:#0e7490;font-size:.688rem">3</text>
         <text x="636" y="622" class="lbl-n">跨节点 HBM↔HBM：ADXL + RDMA（首选）</text>
-        <circle cx="930" cy="618" r="9" fill="rgba(255,180,84,.14)" stroke="rgba(255,180,84,.55)"/><text x="930" y="622" text-anchor="middle" class="mono-t" style="fill:#ffd39a;font-size:9px">4</text>
+        <circle cx="930" cy="618" r="9" fill="rgba(217,119,6,.14)" stroke="rgba(217,119,6,.55)"/><text x="930" y="622" text-anchor="middle" class="mono-t" style="fill:#b45309;font-size:.688rem">4</text>
         <text x="946" y="622" class="lbl-n">回退：bounce buffer 中转</text>
       </g>
     </svg>
@@ -1548,8 +1548,8 @@ p.small{margin:10px 0 0}
       <text x="859" y="288" text-anchor="middle" class="ttl">CPU 1</text>
       <text x="859" y="310" text-anchor="middle" class="lbl-n">Socket 1</text>
 
-      <rect x="486" y="266" width="228" height="52" rx="1" class="n" style="fill:rgba(255,180,84,.10);stroke:rgba(255,180,84,.4)"/>
-      <text x="600" y="288" text-anchor="middle" class="mono-t" style="fill:#ffd39a">INTERCONNECT</text>
+      <rect x="486" y="266" width="228" height="52" rx="1" class="n" style="fill:rgba(217,119,6,.10);stroke:rgba(217,119,6,.4)"/>
+      <text x="600" y="288" text-anchor="middle" class="mono-t" style="fill:#b45309">INTERCONNECT</text>
       <text x="600" y="306" text-anchor="middle" class="lbl-n">16 GT/s</text>
       <path d="M476 276 L486 276" class="wire mk-d"/><path d="M714 308 L724 308" class="wire mk-d"/>
 
@@ -1565,24 +1565,24 @@ p.small{margin:10px 0 0}
       <rect x="240" y="98" width="90" height="34" rx="1" class="n n-acc"/>
       <text x="285" y="120" text-anchor="middle" class="mono-t">mlx5_0</text>
       <rect x="352" y="98" width="90" height="34" rx="1" class="n n-acc" style="stroke-width:2"/>
-      <text x="397" y="120" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">mlx5_1</text>
+      <text x="397" y="120" text-anchor="middle" class="mono-t" style="fill:#0e7490">mlx5_1</text>
       <rect x="758" y="98" width="90" height="34" rx="1" class="n n-acc"/>
       <text x="803" y="120" text-anchor="middle" class="mono-t">mlx5_2</text>
       <rect x="870" y="98" width="90" height="34" rx="1" class="n n-acc" style="stroke-width:2"/>
-      <text x="915" y="120" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">mlx5_3</text>
+      <text x="915" y="120" text-anchor="middle" class="mono-t" style="fill:#0e7490">mlx5_3</text>
       <path d="M285 132 L285 168" class="wire"/><path d="M397 132 L397 168" class="wire"/>
       <path d="M803 132 L803 168" class="wire"/><path d="M915 132 L915 168" class="wire"/>
 
       <!-- GPUs -->
-      <rect x="470" y="98" width="86" height="34" rx="1" class="n" style="fill:rgba(62,224,240,.10);stroke:rgba(62,224,240,.4)"/>
+      <rect x="470" y="98" width="86" height="34" rx="1" class="n" style="fill:rgba(8,145,178,.10);stroke:rgba(8,145,178,.4)"/>
       <text x="513" y="120" text-anchor="middle" class="mono-t">cuda:0</text>
-      <rect x="566" y="98" width="86" height="34" rx="1" class="n" style="fill:rgba(62,224,240,.10);stroke:rgba(62,224,240,.4)"/>
+      <rect x="566" y="98" width="86" height="34" rx="1" class="n" style="fill:rgba(8,145,178,.10);stroke:rgba(8,145,178,.4)"/>
       <text x="609" y="120" text-anchor="middle" class="mono-t">cuda:1</text>
       <path d="M470 132 L436 168" class="wire"/>
       <path d="M566 132 L436 168" class="wire"/>
-      <rect x="988" y="98" width="86" height="34" rx="1" class="n" style="fill:rgba(62,224,240,.10);stroke:rgba(62,224,240,.4)"/>
+      <rect x="988" y="98" width="86" height="34" rx="1" class="n" style="fill:rgba(8,145,178,.10);stroke:rgba(8,145,178,.4)"/>
       <text x="1031" y="120" text-anchor="middle" class="mono-t">cuda:2</text>
-      <rect x="966" y="150" width="86" height="34" rx="1" class="n" style="fill:rgba(62,224,240,.10);stroke:rgba(62,224,240,.4)"/>
+      <rect x="966" y="150" width="86" height="34" rx="1" class="n" style="fill:rgba(8,145,178,.10);stroke:rgba(8,145,178,.4)"/>
       <text x="1009" y="172" text-anchor="middle" class="mono-t">cuda:3</text>
       <path d="M988 132 L954 168" class="wire"/>
       <path d="M1016 184 L954 194" class="wire"/>
@@ -1593,35 +1593,35 @@ p.small{margin:10px 0 0}
       <path d="M397 98 L397 60 L915 60 L915 98" class="flow mk-cy" stroke-width="2"/>
       <path d="M915 132 L915 168" class="flow mk-cy" stroke-width="2"/>
       <path d="M915 202 L915 238" class="flow mk-cy" stroke-width="2"/>
-      <circle cx="341" cy="238" r="4" fill="#3ee0f0"/>
-      <text x="402" y="50" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">RDMA 连接：mlx5_1@本地 → mlx5_3@目标</text>
+      <circle cx="341" cy="238" r="4" fill="#0891b2"/>
+      <text x="402" y="50" text-anchor="middle" class="mono-t" style="fill:#0e7490">RDMA 连接：mlx5_1@本地 → mlx5_3@目标</text>
 
       <!-- matrix -->
-      <rect x="24" y="400" width="560" height="212" rx="2" class="n-3" style="fill:rgba(3,8,14,.7)"/>
-      <text x="40" y="424" class="mono-t" style="fill:#7b99b7">TOPO MATRIX · 每台服务器本地生成并广播</text>
+      <rect x="24" y="400" width="560" height="212" rx="2" class="n-3" style="fill:rgba(100,116,139,.08)"/>
+      <text x="40" y="424" class="mono-t" style="fill:#64748b">TOPO MATRIX · 每台服务器本地生成并广播</text>
       <g class="mono-t" style="font-size:10.5px">
-        <text x="40" y="450" style="fill:#8fdcea">{</text>
-        <text x="56" y="472" style="fill:#cbb8ff">"cpu:0"</text><text x="122" y="472" style="fill:#7b99b7">: [</text><text x="146" y="472" style="fill:#7fe0c4">["mlx5_0","mlx5_1"]</text><text x="300" y="472" style="fill:#7b99b7">,</text><text x="314" y="472" style="fill:#7b99b7">["mlx5_2","mlx5_3"]],</text>
-        <text x="56" y="496" style="fill:#cbb8ff">"cpu:1"</text><text x="122" y="496" style="fill:#7b99b7">: [</text><text x="146" y="496" style="fill:#7fe0c4">["mlx5_2","mlx5_3"]</text><text x="300" y="496" style="fill:#7b99b7">,</text><text x="314" y="496" style="fill:#7b99b7">["mlx5_0","mlx5_1"]],</text>
-        <text x="56" y="520" style="fill:#cbb8ff">"cuda:0"</text><text x="134" y="520" style="fill:#7b99b7">: [</text><text x="158" y="520" style="fill:#7fe0c4">["mlx5_0"]</text><text x="252" y="520" style="fill:#7b99b7">,</text><text x="266" y="520" style="fill:#7b99b7">["mlx5_1","mlx5_2","mlx5_3"]],</text>
-        <text x="40" y="544" style="fill:#8fdcea">}</text>
+        <text x="40" y="450" style="fill:#0e7490">{</text>
+        <text x="56" y="472" style="fill:#6d28d9">"cpu:0"</text><text x="122" y="472" style="fill:#64748b">: [</text><text x="146" y="472" style="fill:#047857">["mlx5_0","mlx5_1"]</text><text x="300" y="472" style="fill:#64748b">,</text><text x="314" y="472" style="fill:#64748b">["mlx5_2","mlx5_3"]],</text>
+        <text x="56" y="496" style="fill:#6d28d9">"cpu:1"</text><text x="122" y="496" style="fill:#64748b">: [</text><text x="146" y="496" style="fill:#047857">["mlx5_2","mlx5_3"]</text><text x="300" y="496" style="fill:#64748b">,</text><text x="314" y="496" style="fill:#64748b">["mlx5_0","mlx5_1"]],</text>
+        <text x="56" y="520" style="fill:#6d28d9">"cuda:0"</text><text x="134" y="520" style="fill:#64748b">: [</text><text x="158" y="520" style="fill:#047857">["mlx5_0"]</text><text x="252" y="520" style="fill:#64748b">,</text><text x="266" y="520" style="fill:#64748b">["mlx5_1","mlx5_2","mlx5_3"]],</text>
+        <text x="40" y="544" style="fill:#0e7490">}</text>
       </g>
       <text x="40" y="576" class="lbl-n">首选列表：尽量只经本地 PCIe Switch / 本地 NUMA / GPUDirect RDMA</text>
       <text x="40" y="596" class="lbl-n">次选列表：故障时才启用；按目标内存地址反选目标 NIC</text>
 
       <!-- path explanation -->
       <rect x="612" y="400" width="564" height="212" rx="2" class="n-3"/>
-      <text x="628" y="424" class="mono-t" style="fill:#7b99b7">PATH RESOLUTION</text>
+      <text x="628" y="424" class="mono-t" style="fill:#64748b">PATH RESOLUTION</text>
       <g>
         <rect x="628" y="440" width="130" height="46" rx="1" class="n n-acc"/>
         <text x="693" y="460" text-anchor="middle" class="lbl">buffer 0</text>
         <text x="693" y="476" text-anchor="middle" class="lbl-n">cpu:0</text>
         <path d="M758 463 L800 463" class="flow mk-cy"/>
         <rect x="802" y="440" width="110" height="46" rx="1" class="n n-acc"/>
-        <text x="857" y="468" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">mlx5_1</text>
+        <text x="857" y="468" text-anchor="middle" class="mono-t" style="fill:#0e7490">mlx5_1</text>
         <path d="M912 463 L952 463" class="flow mk-cy"/>
         <rect x="954" y="440" width="110" height="46" rx="1" class="n n-acc"/>
-        <text x="1009" y="468" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">mlx5_3</text>
+        <text x="1009" y="468" text-anchor="middle" class="mono-t" style="fill:#0e7490">mlx5_3</text>
         <path d="M1064 463 L1096 463" class="flow mk-cy"/>
         <rect x="628" y="516" width="130" height="46" rx="1" class="n"/>
         <text x="693" y="536" text-anchor="middle" class="lbl">buffer 1</text>
@@ -1641,7 +1641,7 @@ p.small{margin:10px 0 0}
   <div class="fig-canvas">
     <svg viewBox="0 0 1100 470" role="img" aria-label="批量传输 API 生命周期">
       <rect x="30" y="50" width="190" height="56" rx="2" class="n n-acc"/>
-      <text x="125" y="74" text-anchor="middle" class="lbl" style="fill:#9ff4ff">请求内容</text>
+      <text x="125" y="74" text-anchor="middle" class="lbl" style="fill:#0e7490">请求内容</text>
       <text x="125" y="92" text-anchor="middle" class="lbl-n">(src, dst, length) 数组</text>
 
       <rect x="286" y="146" width="190" height="56" rx="2" class="n-2"/>
@@ -1667,14 +1667,14 @@ p.small{margin:10px 0 0}
       <path d="M950 242 C950 90 381 80 381 146" class="flow-d mk-d" stroke-dasharray="4 5"/>
       <text x="640" y="88" text-anchor="middle" class="lbl-n">下一批请求复用 BatchID 池</text>
 
-      <rect x="856" y="50" width="214" height="160" rx="2" class="n-3" style="fill:rgba(3,8,14,.7)"/>
-      <text x="870" y="72" class="mono-t" style="fill:#7b99b7">TransferStatusEnum</text>
-      <text x="870" y="94" class="mono-t" style="fill:#7fe0c4">WAITING <tspan class="lbl-n">// 传输阶段</tspan></text>
-      <text x="870" y="114" class="mono-t" style="fill:#7b99b7">PENDING <tspan class="lbl-n">// 不支持</tspan></text>
-      <text x="870" y="134" class="mono-t" style="fill:#ff9aab">INVALID <tspan class="lbl-n">// 参数无效</tspan></text>
-      <text x="870" y="154" class="mono-t" style="fill:#7b99b7">CANCELED / TIMEOUT <tspan class="lbl-n">// 不支持</tspan></text>
-      <text x="870" y="174" class="mono-t" style="fill:#7fe0c4">COMPLETED <tspan class="lbl-n">// 完成</tspan></text>
-      <text x="870" y="194" class="mono-t" style="fill:#ff9aab">FAILED <tspan class="lbl-n">// 重试后仍失败</tspan></text>
+      <rect x="856" y="50" width="214" height="160" rx="2" class="n-3" style="fill:rgba(100,116,139,.08)"/>
+      <text x="870" y="72" class="mono-t" style="fill:#64748b">TransferStatusEnum</text>
+      <text x="870" y="94" class="mono-t" style="fill:#047857">WAITING <tspan class="lbl-n">// 传输阶段</tspan></text>
+      <text x="870" y="114" class="mono-t" style="fill:#64748b">PENDING <tspan class="lbl-n">// 不支持</tspan></text>
+      <text x="870" y="134" class="mono-t" style="fill:#be123c">INVALID <tspan class="lbl-n">// 参数无效</tspan></text>
+      <text x="870" y="154" class="mono-t" style="fill:#64748b">CANCELED / TIMEOUT <tspan class="lbl-n">// 不支持</tspan></text>
+      <text x="870" y="174" class="mono-t" style="fill:#047857">COMPLETED <tspan class="lbl-n">// 完成</tspan></text>
+      <text x="870" y="194" class="mono-t" style="fill:#be123c">FAILED <tspan class="lbl-n">// 重试后仍失败</tspan></text>
 
       <text x="30" y="446" class="lbl-n">BatchTransfer API 以请求数组形式提交，指定 READ 或 WRITE；一个 BatchID 承载整批，状态与字节数按批查询。</text>
     </svg>
@@ -1770,11 +1770,11 @@ p.small{margin:10px 0 0}
       <path d="M350 200 L650 200" class="wire mk-d"/>
       <text x="360" y="192" class="mono-t">① PutStart · Quota 检查 · 选 N 个 Segment</text>
       <path d="M650 232 L350 232" class="wire mk-d" stroke-dasharray="4 4"/>
-      <text x="360" y="224" class="mono-t" style="fill:#8fdcea">[ Desc(node1), Desc(node2), … ]</text>
+      <text x="360" y="224" class="mono-t" style="fill:#0e7490">[ Desc(node1), Desc(node2), … ]</text>
 
-      <rect x="330" y="252" width="660" height="118" fill="none" stroke="rgba(62,224,240,.3)" stroke-dasharray="4 4"/>
-      <rect x="330" y="252" width="164" height="20" fill="rgba(62,224,240,.10)" stroke="rgba(62,224,240,.3)"/>
-      <text x="338" y="267" class="mono-t" style="fill:#9ff4ff">loop  每个 replica 并行</text>
+      <rect x="330" y="252" width="660" height="118" fill="none" stroke="rgba(8,145,178,.3)" stroke-dasharray="4 4"/>
+      <rect x="330" y="252" width="164" height="20" fill="rgba(8,145,178,.10)" stroke="rgba(8,145,178,.3)"/>
+      <text x="338" y="267" class="mono-t" style="fill:#0e7490">loop  每个 replica 并行</text>
 
       <path d="M350 305 L935 305" class="flow mk-cy"/>
       <text x="360" y="297" class="mono-t">② submit(replica, slices, WRITE)</text>
@@ -1812,16 +1812,16 @@ p.small{margin:10px 0 0}
       <path d="M86 100 L340 100" class="wire mk-d"/>
       <text x="96" y="92" class="mono-t">get_into(key, buf, size)</text>
 
-      <rect x="300" y="118" width="680" height="386" fill="none" stroke="rgba(62,224,240,.28)" stroke-dasharray="4 4"/>
-      <rect x="300" y="118" width="44" height="20" fill="rgba(62,224,240,.10)" stroke="rgba(62,224,240,.28)"/>
-      <text x="308" y="133" class="mono-t" style="fill:#9ff4ff">alt</text>
-      <text x="640" y="160" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">[ Hot Cache HIT ]</text>
+      <rect x="300" y="118" width="680" height="386" fill="none" stroke="rgba(8,145,178,.28)" stroke-dasharray="4 4"/>
+      <rect x="300" y="118" width="44" height="20" fill="rgba(8,145,178,.10)" stroke="rgba(8,145,178,.28)"/>
+      <text x="308" y="133" class="mono-t" style="fill:#0e7490">alt</text>
+      <text x="640" y="160" text-anchor="middle" class="mono-t" style="fill:#047857">[ Hot Cache HIT ]</text>
 
       <path d="M340 180 H382 V202 H348" class="wire mk-g"/>
-      <text x="392" y="194" class="lbl" style="fill:#a9f7dd">memcpy 零拷贝 · ~100 GB/s ✓</text>
+      <text x="392" y="194" class="lbl" style="fill:#059669">memcpy 零拷贝 · ~100 GB/s ✓</text>
 
-      <line x1="316" y1="222" x2="964" y2="222" stroke="rgba(62,224,240,.18)" stroke-dasharray="4 4"/>
-      <text x="640" y="246" text-anchor="middle" class="mono-t" style="fill:#ffd39a">[ MISS ]</text>
+      <line x1="316" y1="222" x2="964" y2="222" stroke="rgba(8,145,178,.18)" stroke-dasharray="4 4"/>
+      <text x="640" y="246" text-anchor="middle" class="mono-t" style="fill:#b45309">[ MISS ]</text>
 
       <path d="M340 275 L650 275" class="wire mk-d"/>
       <text x="350" y="267" class="mono-t">② Query · GetReplicaList + 续租</text>
@@ -1831,8 +1831,8 @@ p.small{margin:10px 0 0}
       <path d="M340 330 H382 V352 H348" class="wire mk-d"/>
       <text x="392" y="346" class="lbl">③ 排序：同节点 &gt; RDMA &gt; SSD</text>
 
-      <rect x="318" y="366" width="646" height="96" fill="none" stroke="rgba(62,224,240,.26)" stroke-dasharray="4 4"/>
-      <text x="326" y="382" class="mono-t" style="fill:#9ff4ff">loop  按优先级尝试（失败自动切换）</text>
+      <rect x="318" y="366" width="646" height="96" fill="none" stroke="rgba(8,145,178,.26)" stroke-dasharray="4 4"/>
+      <text x="326" y="382" class="mono-t" style="fill:#0e7490">loop  按优先级尝试（失败自动切换）</text>
 
       <path d="M340 410 L935 410" class="flow mk-cy"/>
       <text x="350" y="402" class="mono-t">④ submit(replica, slices, READ)</text>
@@ -1840,10 +1840,10 @@ p.small{margin:10px 0 0}
       <text x="985" y="446" class="lbl">RDMA Read / memcpy / SPDK</text>
 
       <path d="M340 475 H382 V496 H348" class="wire mk-a"/>
-      <text x="392" y="490" class="lbl" style="fill:#ffd39a">⑤ SSD 命中 → 异步回填 Hot Cache</text>
+      <text x="392" y="490" class="lbl" style="fill:#b45309">⑤ SSD 命中 → 异步回填 Hot Cache</text>
 
       <path d="M340 530 L86 530" class="wire mk-g" stroke-dasharray="4 4"/>
-      <text x="96" y="522" class="mono-t" style="fill:#7fe0c4">KV Cache 就绪</text>
+      <text x="96" y="522" class="mono-t" style="fill:#047857">KV Cache 就绪</text>
     </svg>
   </div>
   <figcaption>热缓存命中直接本地 memcpy（约 100 GB/s 量级）；未命中才向 Master 取副本列表，按“同节点 &gt; RDMA &gt; SSD”排序尝试，失败自动切换，SSD 命中后异步回填。</figcaption>
@@ -1871,7 +1871,7 @@ p.small{margin:10px 0 0}
       <rect x="94" y="138" width="712" height="252" rx="2" class="n-3"/>
       <text x="110" y="160" class="mono-t">FileStorage</text>
       <rect x="116" y="176" width="170" height="58" rx="1" class="n n-acc"/>
-      <text x="201" y="200" text-anchor="middle" class="lbl" style="fill:#9ff4ff">Heartbeat</text>
+      <text x="201" y="200" text-anchor="middle" class="lbl" style="fill:#0e7490">Heartbeat</text>
       <text x="201" y="218" text-anchor="middle" class="lbl">Thread</text>
       <rect x="334" y="176" width="200" height="58" rx="1" class="n"/>
       <text x="434" y="200" text-anchor="middle" class="lbl">ClientBuffer</text>
@@ -1896,7 +1896,7 @@ p.small{margin:10px 0 0}
 
       <path d="M450 480 L450 502" class="wire mk-d"/>
       <rect x="300" y="502" width="300" height="44" rx="2" class="n-vi"/>
-      <text x="450" y="530" text-anchor="middle" class="lbl" style="fill:#cbb8ff">Local SSD / NVMe</text>
+      <text x="450" y="530" text-anchor="middle" class="lbl" style="fill:#6d28d9">Local SSD / NVMe</text>
       <text x="70" y="572" class="lbl-n">心跳线程定期联系 Master：取回待卸载对象列表 → 写盘 → 通知完成。ClientBuffer 用于零拷贝回读。</text>
     </svg>
   </div>
@@ -1933,7 +1933,7 @@ p.small{margin:10px 0 0}
         <path d="M65 330 L205 330" class="wire mk-g"/>
         <text x="72" y="322" class="lbl-n">⑦ PutEnd 注册副本（内存 + 磁盘）</text>
         <rect x="55" y="360" width="490" height="52" rx="1" class="n-gr"/>
-        <text x="300" y="381" text-anchor="middle" class="lbl" style="fill:#a9f7dd">写穿透（默认 offload_on_evict = false）</text>
+        <text x="300" y="381" text-anchor="middle" class="lbl" style="fill:#059669">写穿透（默认 offload_on_evict = false）</text>
         <text x="300" y="399" text-anchor="middle" class="lbl-n">内存、磁盘各一份；磁盘副本在 Put 时就写好</text>
       </svg>
     </div>
@@ -1970,7 +1970,7 @@ p.small{margin:10px 0 0}
         <path d="M172 340 H205 V362 H180" class="wire mk-d"/>
         <text x="212" y="356" class="lbl-n">⑧ release_offload_buffer(batch_id)</text>
         <rect x="40" y="386" width="540" height="44" rx="1" class="n-am"/>
-        <text x="310" y="408" text-anchor="middle" class="lbl" style="fill:#ffd39a">默认不回填内存副本（除非开启 promotion_on_hit）</text>
+        <text x="310" y="408" text-anchor="middle" class="lbl" style="fill:#b45309">默认不回填内存副本（除非开启 promotion_on_hit）</text>
         <text x="310" y="424" text-anchor="middle" class="lbl-n">磁盘命中 → staging → 直接送达，不占一份额外 DRAM</text>
       </svg>
     </div>
@@ -1978,7 +1978,7 @@ p.small{margin:10px 0 0}
 </div>
 
 <h3>存储后端与两种驱逐：写时 quota vs 主动水位线</h3>
-<div class="kv reveal" style="border:1px solid var(--line);padding:16px 20px;background:rgba(8,15,25,.5)">
+<div class="kv reveal" style="border:1px solid var(--line);padding:16px 20px;background:#f8fafc">
   <div class="k">BucketStorageBackend</div>
   <div class="v">
     默认后端。对象写盘前先分组到“桶”，每桶生成两个文件：<span class="mono">.bucket</span>（序列化键值记录的二进制数据）与
@@ -2000,8 +2000,8 @@ p.small{margin:10px 0 0}
   <div class="fig-canvas">
     <svg viewBox="0 0 1100 470" role="img" aria-label="两阶段驱逐协议">
       <!-- stage 1 -->
-      <rect x="14" y="20" width="340" height="420" rx="3" class="plane" style="stroke:rgba(62,224,240,.22)"/>
-      <text x="34" y="48" class="ttl" style="fill:#9ff4ff">第一阶段 · PrepareEviction</text>
+      <rect x="14" y="20" width="340" height="420" rx="3" class="plane" style="stroke:rgba(8,145,178,.22)"/>
+      <text x="34" y="48" class="ttl" style="fill:#0e7490">第一阶段 · PrepareEviction</text>
       <g>
         <rect x="34" y="66" width="300" height="42" rx="1" class="n n-acc"/><text x="184" y="92" text-anchor="middle" class="lbl">SelectEvictionCandidate() 重复选择</text>
         <path d="M184 108 L184 124" class="wire mk-d"/>
@@ -2012,7 +2012,7 @@ p.small{margin:10px 0 0}
         <rect x="34" y="240" width="300" height="42" rx="1" class="n"/><text x="184" y="266" text-anchor="middle" class="lbl">收集到 PendingEviction 结构体</text>
         <path d="M184 282 L184 300" class="wire mk-d"/>
         <rect x="34" y="300" width="300" height="46" rx="1" class="n-am"/>
-        <text x="184" y="320" text-anchor="middle" class="lbl" style="fill:#ffd39a">此时不进行文件 I/O</text>
+        <text x="184" y="320" text-anchor="middle" class="lbl" style="fill:#b45309">此时不进行文件 I/O</text>
         <text x="184" y="338" text-anchor="middle" class="lbl-n">只在内存中记账</text>
       </g>
       <text x="34" y="380" class="lbl-n">在独占锁下调用；只产出“待驱逐清单”</text>
@@ -2023,8 +2023,8 @@ p.small{margin:10px 0 0}
       <path d="M710 230 L746 230" class="flow mk-cy"/>
 
       <!-- stage 2 -->
-      <rect x="390" y="20" width="320" height="420" rx="3" class="plane" style="stroke:rgba(255,180,84,.2)"/>
-      <text x="410" y="48" class="ttl" style="fill:#ffd39a">阶段之间 · 通知主节点</text>
+      <rect x="390" y="20" width="320" height="420" rx="3" class="plane" style="stroke:rgba(217,119,6,.2)"/>
+      <text x="410" y="48" class="ttl" style="fill:#b45309">阶段之间 · 通知主节点</text>
       <g>
         <rect x="410" y="76" width="280" height="42" rx="1" class="n n-am"/><text x="550" y="102" text-anchor="middle" class="lbl">eviction_handler 回调</text>
         <path d="M550 118 L550 134" class="wire mk-d"/>
@@ -2041,8 +2041,8 @@ p.small{margin:10px 0 0}
       <text x="410" y="420" class="lbl-n">读请求在删除前完成即可。</text>
 
       <!-- stage 3 -->
-      <rect x="746" y="20" width="340" height="420" rx="3" class="plane" style="stroke:rgba(255,100,130,.2)"/>
-      <text x="766" y="48" class="ttl" style="fill:#ffc2cf">第二阶段 · FinalizeEviction</text>
+      <rect x="746" y="20" width="340" height="420" rx="3" class="plane" style="stroke:rgba(225,29,72,.2)"/>
+      <text x="766" y="48" class="ttl" style="fill:#be123c">第二阶段 · FinalizeEviction</text>
       <g>
         <rect x="766" y="76" width="300" height="42" rx="1" class="n n-ro"/><text x="916" y="102" text-anchor="middle" class="lbl">先删除 .meta 文件</text>
         <path d="M916 118 L916 134" class="wire mk-d"/>
@@ -2067,21 +2067,21 @@ p.small{margin:10px 0 0}
   <div class="fig-canvas">
     <svg viewBox="0 0 1180 620" role="img" aria-label="重启与 HA 恢复链路">
       <!-- non-HA -->
-      <rect x="14" y="16" width="560" height="580" rx="3" class="plane" style="stroke:rgba(62,224,240,.2)"/>
+      <rect x="14" y="16" width="560" height="580" rx="3" class="plane" style="stroke:rgba(8,145,178,.2)"/>
       <text x="34" y="44" class="ttl">非 HA 普通重启</text>
       <text x="34" y="64" class="lbl-n">LOCAL_DISK 扫盘重登记；内存 KV 直接丢</text>
 
-      <text x="34" y="96" class="mono-t" style="fill:#9ff4ff">【内存层】client 心跳检测 master 重启</text>
+      <text x="34" y="96" class="mono-t" style="fill:#0e7490">【内存层】client 心跳检测 master 重启</text>
       <path d="M120 118 L340 118" class="wire mk-d"/>
       <text x="128" y="110" class="lbl-n">① ReMountSegment(in-memory segments)</text>
       <path d="M340 142 L120 142" class="wire mk-d" stroke-dasharray="4 4"/>
       <text x="128" y="134" class="lbl-n">② 只恢复 allocation state（段容量）</text>
       <text x="128" y="158" class="lbl-n">不恢复 in-memory KV 映射</text>
       <rect x="330" y="176" width="228" height="52" rx="1" class="n-ro"/>
-      <text x="444" y="197" text-anchor="middle" class="lbl" style="fill:#ffc2cf">KV 对象 metadata 丢失</text>
+      <text x="444" y="197" text-anchor="middle" class="lbl" style="fill:#be123c">KV 对象 metadata 丢失</text>
       <text x="444" y="215" text-anchor="middle" class="lbl-n">→ 数据变“孤儿”，除非 HA</text>
 
-      <text x="34" y="264" class="mono-t" style="fill:#ffd39a">【磁盘层】FileStorage 心跳检测 SEGMENT_NOT_FOUND</text>
+      <text x="34" y="264" class="mono-t" style="fill:#b45309">【磁盘层】FileStorage 心跳检测 SEGMENT_NOT_FOUND</text>
       <g>
         <rect x="34" y="280" width="300" height="34" rx="1" class="n n-am"/><text x="184" y="302" text-anchor="middle" class="lbl">③ OffloadObjectHeartbeat → NOT_FOUND</text>
         <path d="M184 314 L184 326" class="wire mk-d"/>
@@ -2091,26 +2091,26 @@ p.small{margin:10px 0 0}
         <path d="M184 406 L184 418" class="wire mk-d"/>
         <rect x="34" y="418" width="300" height="34" rx="1" class="n"/><text x="184" y="440" text-anchor="middle" class="lbl">⑥ 得到现存 offload 对象清单</text>
         <path d="M184 452 L184 464" class="wire mk-d"/>
-        <rect x="34" y="464" width="300" height="34" rx="1" class="n n-gr"/><text x="184" y="486" text-anchor="middle" class="lbl" style="fill:#a9f7dd">⑦ NotifyOffloadSuccess 重登记副本</text>
+        <rect x="34" y="464" width="300" height="34" rx="1" class="n n-gr"/><text x="184" y="486" text-anchor="middle" class="lbl" style="fill:#059669">⑦ NotifyOffloadSuccess 重登记副本</text>
       </g>
       <rect x="34" y="516" width="520" height="58" rx="1" class="n-3"/>
-      <text x="48" y="538" class="lbl" style="fill:#a9f7dd">结果：磁盘对象 get / query_key 正常命中</text>
+      <text x="48" y="538" class="lbl" style="fill:#059669">结果：磁盘对象 get / query_key 正常命中</text>
       <text x="48" y="558" class="lbl-n">内存对象不恢复，metadata 永久丢失（除非 HA）</text>
 
       <!-- HA -->
       <rect x="596" y="16" width="570" height="580" rx="3" class="plane" style="stroke:rgba(169,139,250,.22)"/>
-      <text x="616" y="44" class="ttl" style="fill:#cbb8ff">HA 恢复内存数据</text>
+      <text x="616" y="44" class="ttl" style="fill:#6d28d9">HA 恢复内存数据</text>
       <text x="616" y="64" class="lbl-n">快照存地址 → 重建账本 → 指向存活 DRAM</text>
 
       <rect x="616" y="82" width="530" height="54" rx="1" class="n-vi"/>
-      <text x="630" y="104" class="lbl" style="fill:#cbb8ff">恢复的不是 KV 字节，而是 master 的 metadata 账本</text>
+      <text x="630" y="104" class="lbl" style="fill:#6d28d9">恢复的不是 KV 字节，而是 master 的 metadata 账本</text>
       <text x="630" y="122" class="lbl-n">segment 注册 + key→(segment, offset) + allocator 位图；数据本体一直在 client DRAM</text>
 
-      <text x="616" y="164" class="mono-t" style="fill:#9ff4ff">① 加载快照基线</text>
+      <text x="616" y="164" class="mono-t" style="fill:#0e7490">① 加载快照基线</text>
       <rect x="616" y="174" width="530" height="44" rx="1" class="n-2"/>
       <text x="630" y="201" class="lbl-n">RestoreState() · LoadLatestSnapshot → DownloadSnapshotPayloads</text>
       <path d="M881 218 L881 228" class="wire mk-d"/>
-      <text x="616" y="248" class="mono-t" style="fill:#ffd39a">② 重建内存账本</text>
+      <text x="616" y="248" class="mono-t" style="fill:#b45309">② 重建内存账本</text>
       <rect x="616" y="258" width="530" height="44" rx="1" class="n-2"/>
       <text x="630" y="285" class="lbl-n">RestoreFromStandbyState：每 segment 建 DummyBufferAllocator</text>
       <rect x="616" y="308" width="530" height="44" rx="1" class="n-2"/>
@@ -2118,7 +2118,7 @@ p.small{margin:10px 0 0}
       <rect x="616" y="358" width="530" height="44" rx="1" class="n-2"/>
       <text x="630" y="385" class="lbl-n">BuildRegionLevelAllocations：重建 allocator 已分配位图</text>
       <path d="M881 406 L881 416" class="wire mk-d"/>
-      <text x="616" y="436" class="mono-t" style="fill:#7fe0c4">③ 追平增量</text>
+      <text x="616" y="436" class="mono-t" style="fill:#047857">③ 追平增量</text>
       <rect x="616" y="446" width="530" height="44" rx="1" class="n-gr"/>
       <text x="630" y="473" class="lbl-n">replay OpLog：读取快照之后的 Put / Delete / MountSegment 增量日志</text>
       <rect x="616" y="506" width="530" height="68" rx="1" class="n-3"/>
@@ -2208,9 +2208,9 @@ p.small{margin:10px 0 0}
     <svg viewBox="0 0 1000 540" role="img" aria-label="Conductor 组件关系">
       <!-- source -->
       <rect x="20" y="20" width="290" height="200" rx="2" class="plane" style="stroke:rgba(169,139,250,.22)"/>
-      <text x="38" y="44" class="mono-t" style="fill:#7b99b7">vLLM / SGLang / Mooncake</text>
+      <text x="38" y="44" class="mono-t" style="fill:#64748b">vLLM / SGLang / Mooncake</text>
       <rect x="58" y="58" width="214" height="40" rx="1" class="n n-vi"/>
-      <text x="165" y="83" text-anchor="middle" class="lbl" style="fill:#cbb8ff">Inference or cache service</text>
+      <text x="165" y="83" text-anchor="middle" class="lbl" style="fill:#6d28d9">Inference or cache service</text>
       <path d="M165 98 L165 126" class="wire mk-d"/>
       <text x="176" y="118" class="lbl-n">publishes events</text>
       <rect x="58" y="126" width="214" height="40" rx="1" class="n"/>
@@ -2219,7 +2219,7 @@ p.small{margin:10px 0 0}
       <text x="300" y="196" class="lbl-n">ZMQ SUB or DEALER</text>
 
       <!-- conductor -->
-      <rect x="340" y="16" width="640" height="500" rx="3" class="plane" style="stroke:rgba(62,224,240,.24)"/>
+      <rect x="340" y="16" width="640" height="500" rx="3" class="plane" style="stroke:rgba(8,145,178,.24)"/>
       <text x="360" y="42" class="ttl">Mooncake Conductor</text>
 
       <!-- gateway -->
@@ -2230,7 +2230,7 @@ p.small{margin:10px 0 0}
 
       <!-- event manager -->
       <rect x="620" y="146" width="180" height="44" rx="1" class="n n-acc"/>
-      <text x="710" y="173" text-anchor="middle" class="lbl" style="fill:#9ff4ff">EventManager</text>
+      <text x="710" y="173" text-anchor="middle" class="lbl" style="fill:#0e7490">EventManager</text>
       <path d="M660 116 L660 146" class="wire mk-d"/>
       <path d="M760 146 L760 116" class="wire mk-d" stroke-dasharray="4 4"/>
       <text x="600" y="136" class="lbl-n">/query /register /unregister</text>
@@ -2253,7 +2253,7 @@ p.small{margin:10px 0 0}
 
       <!-- table -->
       <rect x="520" y="420" width="240" height="44" rx="1" class="n n-gr"/>
-      <text x="640" y="447" text-anchor="middle" class="lbl" style="fill:#a9f7dd">PrefixCacheTable</text>
+      <text x="640" y="447" text-anchor="middle" class="lbl" style="fill:#059669">PrefixCacheTable</text>
       <path d="M500 384 C520 400 530 408 550 420" class="wire mk-d"/>
       <text x="430" y="404" class="lbl-n">normalizes events</text>
 
@@ -2293,7 +2293,7 @@ p.small{margin:10px 0 0}
         <text x="410" y="62" text-anchor="middle" class="lbl-n">动态注册</text>
 
         <rect x="140" y="112" width="260" height="44" rx="1" class="n n-acc"/>
-        <text x="270" y="139" text-anchor="middle" class="lbl" style="fill:#9ff4ff">EventManager</text>
+        <text x="270" y="139" text-anchor="middle" class="lbl" style="fill:#0e7490">EventManager</text>
         <path d="M140 72 L140 112" class="wire mk-d"/>
         <path d="M410 72 L410 112" class="wire mk-d"/>
 
@@ -2312,7 +2312,7 @@ p.small{margin:10px 0 0}
         <text x="280" y="320" class="lbl-n">订阅</text>
 
         <rect x="140" y="404" width="260" height="48" rx="1" class="n n-am"/>
-        <text x="270" y="424" text-anchor="middle" class="lbl" style="fill:#ffd39a">Payload event</text>
+        <text x="270" y="424" text-anchor="middle" class="lbl" style="fill:#b45309">Payload event</text>
         <text x="270" y="442" text-anchor="middle" class="lbl-n">BlockStored / BlockRemoved (msgpack)</text>
         <path d="M270 372 L270 404" class="flow mk-a"/>
 
@@ -2320,7 +2320,7 @@ p.small{margin:10px 0 0}
         <text x="270" y="509" text-anchor="middle" class="lbl">KVEventHandler</text>
         <path d="M270 452 L270 484" class="flow mk-a"/>
         <rect x="418" y="388" width="138" height="38" rx="1" class="n n-gr"/>
-        <text x="487" y="412" text-anchor="middle" class="lbl" style="fill:#a9f7dd">PrefixCacheTable</text>
+        <text x="487" y="412" text-anchor="middle" class="lbl" style="fill:#059669">PrefixCacheTable</text>
         <path d="M400 504 L470 504 C505 504 505 468 505 426" class="wire mk-d"/>
         <text x="404" y="496" class="lbl-n">更新存储或移除前缀表</text>
       </svg>
@@ -2337,7 +2337,7 @@ p.small{margin:10px 0 0}
         <rect x="190" y="24" width="150" height="44" rx="1" class="n n-2"/>
         <text x="265" y="51" text-anchor="middle" class="lbl">Http-Client</text>
         <rect x="370" y="24" width="160" height="44" rx="1" class="n n-acc"/>
-        <text x="450" y="51" text-anchor="middle" class="lbl" style="fill:#9ff4ff">路由器</text>
+        <text x="450" y="51" text-anchor="middle" class="lbl" style="fill:#0e7490">路由器</text>
         <path d="M160 46 L190 46" class="wire mk-d"/>
         <path d="M340 46 L370 46" class="flow mk-cy"/>
 
@@ -2347,7 +2347,7 @@ p.small{margin:10px 0 0}
         <text x="460" y="100" class="lbl-n">透传</text>
 
         <rect x="150" y="196" width="300" height="56" rx="1" class="n n-vi"/>
-        <text x="300" y="219" text-anchor="middle" class="lbl" style="fill:#cbb8ff">PrefixCacheTable</text>
+        <text x="300" y="219" text-anchor="middle" class="lbl" style="fill:#6d28d9">PrefixCacheTable</text>
         <text x="300" y="238" text-anchor="middle" class="lbl-n">请求计算完整块的前缀哈希值</text>
         <path d="M420 164 C400 180 380 190 360 196" class="flow mk-v"/>
 
@@ -2357,7 +2357,7 @@ p.small{margin:10px 0 0}
         <path d="M300 252 L300 292" class="flow mk-v"/>
 
         <rect x="370" y="388" width="180" height="52" rx="1" class="n n-am"/>
-        <text x="460" y="410" text-anchor="middle" class="lbl" style="fill:#ffd39a">最佳目标实例</text>
+        <text x="460" y="410" text-anchor="middle" class="lbl" style="fill:#b45309">最佳目标实例</text>
         <text x="460" y="428" text-anchor="middle" class="lbl-n">并转发请求</text>
         <path d="M480 348 C490 360 490 372 480 388" class="flow mk-a"/>
         <text x="496" y="372" class="lbl-n">打分</text>
@@ -2398,31 +2398,31 @@ p.small{margin:10px 0 0}
       <path d="M545 180 L785 180" class="wire mk-d"/>
       <text x="553" y="172" class="mono-t">③ 扫前缀表 → 前缀 0x1a2b3c 命中</text>
 
-      <rect x="700" y="204" width="420" height="96" rx="1" class="n-3" style="fill:rgba(3,8,14,.7)"/>
-      <text x="714" y="224" class="mono-t" style="fill:#7b99b7">【实时快照 · 这条记录】</text>
+      <rect x="700" y="204" width="420" height="96" rx="1" class="n-3" style="fill:rgba(100,116,139,.08)"/>
+      <text x="714" y="224" class="mono-t" style="fill:#64748b">【实时快照 · 这条记录】</text>
       <text x="714" y="244" class="mono-t">前缀 0x1a2b3c（8K · 32 blocks）</text>
-      <text x="714" y="264" class="mono-t" style="fill:#7fe0c4">├ holder[0] P1 · Store · 32 blocks · dp_rank=0</text>
-      <text x="714" y="284" class="mono-t" style="fill:#9ff4ff">└ holder[1] D2 · npu · 32 blocks · dp_rank=1</text>
+      <text x="714" y="264" class="mono-t" style="fill:#047857">├ holder[0] P1 · Store · 32 blocks · dp_rank=0</text>
+      <text x="714" y="284" class="mono-t" style="fill:#0e7490">└ holder[1] D2 · npu · 32 blocks · dp_rank=1</text>
 
       <path d="M785 315 L545 315" class="wire mk-d" stroke-dasharray="4 4"/>
-      <text x="553" y="307" class="mono-t" style="fill:#8fdcea">④ 返回 holder 列表（D2 npu 分最高）</text>
+      <text x="553" y="307" class="mono-t" style="fill:#0e7490">④ 返回 holder 列表（D2 npu 分最高）</text>
       <path d="M545 355 L310 355" class="wire mk-d" stroke-dasharray="4 4"/>
       <text x="318" y="347" class="mono-t">⑤ 每实例最长前缀（D2 命中）</text>
 
       <rect x="220" y="376" width="240" height="58" rx="1" class="n-am"/>
-      <text x="340" y="398" text-anchor="middle" class="lbl" style="fill:#ffd39a">打分 score = w_npu·npu</text>
-      <text x="340" y="416" text-anchor="middle" class="lbl" style="fill:#ffd39a">+ w_cpu·cpu + w_disk·disk</text>
+      <text x="340" y="398" text-anchor="middle" class="lbl" style="fill:#b45309">打分 score = w_npu·npu</text>
+      <text x="340" y="416" text-anchor="middle" class="lbl" style="fill:#b45309">+ w_cpu·cpu + w_disk·disk</text>
       <text x="340" y="430" text-anchor="middle" class="lbl-n">D2 分数最高 → 亲和路由</text>
 
       <path d="M310 434 L310 466 L1035 466" class="flow mk-a"/>
-      <text x="500" y="458" class="mono-t" style="fill:#ffd39a">⑥ 路由回 D2（依据 D2 当前缓存，非历史绑定）</text>
+      <text x="500" y="458" class="mono-t" style="fill:#b45309">⑥ 路由回 D2（依据 D2 当前缓存，非历史绑定）</text>
 
       <path d="M1035 470 L1075 470 V492 H1043" class="wire mk-g"/>
-      <text x="900" y="510" class="lbl" style="fill:#a9f7dd">⑦ 本地 KV cache 已缓存该前缀 → batch_is_exist 命中</text>
+      <text x="900" y="510" class="lbl" style="fill:#059669">⑦ 本地 KV cache 已缓存该前缀 → batch_is_exist 命中</text>
       <text x="900" y="526" class="lbl-n">直接跳过 prefill（只算未命中后缀）</text>
 
       <path d="M1035 540 L90 540" class="wire mk-g" stroke-dasharray="4 4"/>
-      <text x="98" y="534" class="mono-t" style="fill:#7fe0c4">⑧ 返回 token（TTFT 比第一次更低）</text>
+      <text x="98" y="534" class="mono-t" style="fill:#047857">⑧ 返回 token（TTFT 比第一次更低）</text>
     </svg>
   </div>
   <figcaption>关键在“依据当前缓存快照路由”，而不是按历史绑定：D2 恰好持有这份 8K 前缀的 NPU 副本，分数最高，于是请求回到 D2 本地命中，连 Prefill 都省掉。</figcaption>
@@ -2479,19 +2479,19 @@ p.small{margin:10px 0 0}
       <rect x="800" y="20" width="450" height="186" rx="2" class="plane" style="stroke:rgba(169,139,250,.25)"/>
       <text x="820" y="44" class="ph">④ 配置与工厂</text>
       <rect x="820" y="58" width="410" height="52" rx="1" class="n n-vi"/>
-      <text x="1025" y="78" text-anchor="middle" class="mono-t" style="fill:#cbb8ff">--kv-transfer-config  (JSON)</text>
+      <text x="1025" y="78" text-anchor="middle" class="mono-t" style="fill:#6d28d9">--kv-transfer-config  (JSON)</text>
       <text x="1025" y="96" text-anchor="middle" class="lbl-n">kv_connector · kv_role · kv_port · extra_config</text>
       <path d="M1025 110 L1025 132" class="wire mk-d"/>
       <rect x="820" y="132" width="410" height="56" rx="1" class="n n-vi"/>
-      <text x="1025" y="154" text-anchor="middle" class="mono-t" style="fill:#cbb8ff">KVConnectorFactory</text>
+      <text x="1025" y="154" text-anchor="middle" class="mono-t" style="fill:#6d28d9">KVConnectorFactory</text>
       <text x="1025" y="172" text-anchor="middle" class="lbl-n">register_connector() · pop 上游 → 注册真模板</text>
 
       <!-- adapter -->
-      <rect x="30" y="228" width="740" height="120" rx="2" class="plane" style="stroke:rgba(62,224,240,.28)"/>
+      <rect x="30" y="228" width="740" height="120" rx="2" class="plane" style="stroke:rgba(8,145,178,.28)"/>
       <text x="48" y="248" class="ph">② VLLM-ASCEND 适配层</text>
       <text x="48" y="266" class="lbl-n">实现 KVConnectorBase_V1 · SCHEDULER / WORKER 双角色</text>
       <rect x="196" y="278" width="330" height="52" rx="1" class="n n-acc"/>
-      <text x="361" y="298" text-anchor="middle" class="lbl" style="fill:#9ff4ff">AscendMultiConnector</text>
+      <text x="361" y="298" text-anchor="middle" class="lbl" style="fill:#0e7490">AscendMultiConnector</text>
       <text x="361" y="316" text-anchor="middle" class="lbl-n">组合 / 覆盖上游 · 分派到多个子 connector</text>
       <path d="M900 188 C700 205 580 240 526 278" class="wire mk-d" stroke-dasharray="4 4"/>
       <text x="700" y="224" class="lbl-n">注入 engine / store.setup</text>
@@ -2499,26 +2499,26 @@ p.small{margin:10px 0 0}
       <path d="M620 110 L620 228" class="wire mk-d" stroke-dasharray="4 4"/>
 
       <!-- lane A -->
-      <rect x="30" y="360" width="380" height="262" rx="2" class="plane" style="stroke:rgba(47,227,165,.22);fill:rgba(47,227,165,.025)"/>
-      <text x="48" y="384" class="ph" style="fill:#7fe0c4">链路 A · PD 点对点传输</text>
+      <rect x="30" y="360" width="380" height="262" rx="2" class="plane" style="stroke:rgba(5,150,105,.22);fill:rgba(5,150,105,.025)"/>
+      <text x="48" y="384" class="ph" style="fill:#047857">链路 A · PD 点对点传输</text>
       <rect x="48" y="398" width="344" height="44" rx="1" class="n n-gr"/>
-      <text x="220" y="418" text-anchor="middle" class="lbl" style="fill:#a9f7dd">MooncakeConnector (V1)</text>
+      <text x="220" y="418" text-anchor="middle" class="lbl" style="fill:#059669">MooncakeConnector (V1)</text>
       <text x="220" y="434" text-anchor="middle" class="lbl-n">非 layerwise · D 侧 PULL</text>
       <rect x="48" y="452" width="344" height="44" rx="1" class="n n-gr"/>
-      <text x="220" y="472" text-anchor="middle" class="lbl" style="fill:#a9f7dd">MooncakeLayerwiseConnector</text>
+      <text x="220" y="472" text-anchor="middle" class="lbl" style="fill:#059669">MooncakeLayerwiseConnector</text>
       <text x="220" y="488" text-anchor="middle" class="lbl-n">逐层 · P 侧 PUSH</text>
       <rect x="48" y="506" width="344" height="44" rx="1" class="n n-gr"/>
-      <text x="220" y="526" text-anchor="middle" class="lbl" style="fill:#a9f7dd">MooncakeHybridConnector</text>
+      <text x="220" y="526" text-anchor="middle" class="lbl" style="fill:#059669">MooncakeHybridConnector</text>
       <text x="220" y="542" text-anchor="middle" class="lbl-n">混合模型结构入口（MLA / DSA / compress）</text>
       <text x="48" y="580" class="lbl-n">PD 分离时把 KV 从 P 实例搬到 D 实例</text>
       <text x="48" y="600" class="lbl-n">触发点：request_finished / load_kv</text>
       <path d="M220 348 L220 398" class="flow mk-g"/>
 
       <!-- lane B -->
-      <rect x="440" y="360" width="390" height="262" rx="2" class="plane" style="stroke:rgba(91,140,255,.22);fill:rgba(91,140,255,.025)"/>
-      <text x="458" y="384" class="ph" style="fill:#a9c4ff">链路 B · KV POOL 存储</text>
-      <rect x="458" y="398" width="354" height="44" rx="1" class="n" style="fill:rgba(91,140,255,.10);stroke:rgba(91,140,255,.55)"/>
-      <text x="635" y="418" text-anchor="middle" class="lbl" style="fill:#c7dcff">AscendStoreConnector</text>
+      <rect x="440" y="360" width="390" height="262" rx="2" class="plane" style="stroke:rgba(37,99,235,.22);fill:rgba(37,99,235,.025)"/>
+      <text x="458" y="384" class="ph" style="fill:#1d4ed8">链路 B · KV POOL 存储</text>
+      <rect x="458" y="398" width="354" height="44" rx="1" class="n" style="fill:rgba(37,99,235,.10);stroke:rgba(37,99,235,.55)"/>
+      <text x="635" y="418" text-anchor="middle" class="lbl" style="fill:#1d4ed8">AscendStoreConnector</text>
       <text x="635" y="434" text-anchor="middle" class="lbl-n">MooncakeConnectorStoreV1 · 前缀缓存落池</text>
       <rect x="458" y="452" width="354" height="44" rx="1" class="n"/>
       <text x="635" y="472" text-anchor="middle" class="lbl">Backend 抽象</text>
@@ -2539,13 +2539,13 @@ p.small{margin:10px 0 0}
       <path d="M520 496 L514 506" class="wire mk-d"/><path d="M635 496 L634 506" class="wire mk-d"/><path d="M754 496 L754 506" class="wire mk-d"/>
 
       <!-- lane C -->
-      <rect x="850" y="360" width="400" height="262" rx="2" class="plane" style="stroke:rgba(255,180,84,.22);fill:rgba(255,180,84,.025)"/>
-      <text x="868" y="384" class="ph" style="fill:#ffd39a">链路 C · OFFLOAD</text>
+      <rect x="850" y="360" width="400" height="262" rx="2" class="plane" style="stroke:rgba(217,119,6,.22);fill:rgba(217,119,6,.025)"/>
+      <text x="868" y="384" class="ph" style="fill:#b45309">链路 C · OFFLOAD</text>
       <rect x="868" y="398" width="176" height="44" rx="1" class="n n-am"/>
-      <text x="956" y="418" text-anchor="middle" class="lbl" style="fill:#ffe3bd">AscendOffloadingConnector</text>
+      <text x="956" y="418" text-anchor="middle" class="lbl" style="fill:#b45309">AscendOffloadingConnector</text>
       <text x="956" y="434" text-anchor="middle" class="lbl-n">KV 卸载 / 预取</text>
       <rect x="1056" y="398" width="176" height="44" rx="1" class="n n-am"/>
-      <text x="1144" y="418" text-anchor="middle" class="lbl" style="fill:#ffe3bd">SfaRemoteD2HConnector</text>
+      <text x="1144" y="418" text-anchor="middle" class="lbl" style="fill:#b45309">SfaRemoteD2HConnector</text>
       <text x="1144" y="434" text-anchor="middle" class="lbl-n">SFA 专用</text>
       <rect x="868" y="452" width="176" height="64" rx="1" class="n"/>
       <text x="956" y="472" text-anchor="middle" class="lbl">GlobalTE</text>
@@ -2564,10 +2564,10 @@ p.small{margin:10px 0 0}
       <!-- shared libs -->
       <text x="30" y="652" class="ph">⑥ 传输引擎 / 库（进程级 · 双栈）</text>
       <rect x="30" y="662" width="330" height="56" rx="1" class="n n-acc"/>
-      <text x="195" y="684" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">mooncake.engine.TransferEngine</text>
+      <text x="195" y="684" text-anchor="middle" class="mono-t" style="fill:#0e7490">mooncake.engine.TransferEngine</text>
       <text x="195" y="702" text-anchor="middle" class="lbl-n">RDMA · hixl · AscendDirectTransport</text>
 
-      <rect x="380" y="662" width="320" height="56" rx="1" class="n" style="fill:rgba(91,140,255,.10);stroke:rgba(91,140,255,.5)"/>
+      <rect x="380" y="662" width="320" height="56" rx="1" class="n" style="fill:rgba(37,99,235,.10);stroke:rgba(37,99,235,.5)"/>
       <text x="540" y="684" text-anchor="middle" class="mono-t">mooncake.store.MooncakeDistributedStore</text>
       <text x="540" y="702" text-anchor="middle" class="lbl-n">master + client · DRAM / SSD 段</text>
 
@@ -2593,11 +2593,11 @@ p.small{margin:10px 0 0}
 
       <!-- legend -->
       <g>
-        <line x1="30" y1="760" x2="60" y2="760" stroke="#2fe3a5" stroke-width="1.5"/><text x="66" y="764" class="lbl-n">链路 A</text>
-        <line x1="130" y1="760" x2="160" y2="760" stroke="#5b8cff" stroke-width="1.5"/><text x="166" y="764" class="lbl-n">链路 B</text>
-        <line x1="230" y1="760" x2="260" y2="760" stroke="#ffb454" stroke-width="1.5"/><text x="266" y="764" class="lbl-n">链路 C</text>
-        <line x1="330" y1="760" x2="360" y2="760" stroke="#7b99b7" stroke-width="1.5" stroke-dasharray="4 4"/><text x="366" y="764" class="lbl-n">控制面 / 数据面归属</text>
-        <line x1="520" y1="760" x2="550" y2="760" stroke="#3ee0f0" stroke-width="1.5"/><text x="556" y="764" class="lbl-n">依赖 / 调用</text>
+        <line x1="30" y1="760" x2="60" y2="760" stroke="#059669" stroke-width="1.5"/><text x="66" y="764" class="lbl-n">链路 A</text>
+        <line x1="130" y1="760" x2="160" y2="760" stroke="#2563eb" stroke-width="1.5"/><text x="166" y="764" class="lbl-n">链路 B</text>
+        <line x1="230" y1="760" x2="260" y2="760" stroke="#d97706" stroke-width="1.5"/><text x="266" y="764" class="lbl-n">链路 C</text>
+        <line x1="330" y1="760" x2="360" y2="760" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 4"/><text x="366" y="764" class="lbl-n">控制面 / 数据面归属</text>
+        <line x1="520" y1="760" x2="550" y2="760" stroke="#0891b2" stroke-width="1.5"/><text x="556" y="764" class="lbl-n">依赖 / 调用</text>
       </g>
       <text x="30" y="800" class="lbl-n">关键点：三条链路共用同一套适配层，但各自的 connector、传输域与后端可以独立选择；MultiConnector 负责把上游请求分派给正确的子 connector。</text>
     </svg>
@@ -2611,8 +2611,8 @@ p.small{margin:10px 0 0}
   <div class="fig-canvas">
     <svg viewBox="0 0 1200 580" role="img" aria-label="PULL 与 PUSH 对比">
       <!-- PULL -->
-      <rect x="16" y="16" width="568" height="500" rx="3" class="plane" style="stroke:rgba(62,224,240,.22)"/>
-      <text x="34" y="44" class="ttl" style="fill:#9ff4ff">非 layerwise P2P · PULL</text>
+      <rect x="16" y="16" width="568" height="500" rx="3" class="plane" style="stroke:rgba(8,145,178,.22)"/>
+      <text x="34" y="44" class="ttl" style="fill:#0e7490">非 layerwise P2P · PULL</text>
       <text x="34" y="62" class="lbl-n">D 侧主动读（mooncake_connector.py / hybrid）</text>
 
       <rect x="36" y="86" width="150" height="48" rx="1" class="n n-acc"/>
@@ -2626,15 +2626,15 @@ p.small{margin:10px 0 0}
       <text x="501" y="122" text-anchor="middle" class="lbl-n">已注册 buffer</text>
 
       <path d="M186 100 L236 100" class="wire mk-d"/>
-      <text x="190" y="92" class="mono-t" style="font-size:9px">① GET_META_MSG</text>
+      <text x="190" y="92" class="mono-t" style="font-size:.688rem">① GET_META_MSG</text>
       <path d="M236 122 L186 122" class="wire mk-d" stroke-dasharray="4 4"/>
-      <text x="190" y="138" class="mono-t" style="font-size:9px">② 地址 + 端口</text>
+      <text x="190" y="138" class="mono-t" style="font-size:.688rem">② 地址 + 端口</text>
 
       <path d="M111 156 L111 200 L501 200 L501 134" class="flow mk-cy"/>
       <text x="200" y="192" class="mono-t">③ batch_transfer_sync_read(src KV)</text>
 
       <rect x="36" y="240" width="260" height="96" rx="1" class="n-3"/>
-      <text x="50" y="262" class="lbl" style="fill:#9ff4ff">过滤发生在 D 侧</text>
+      <text x="50" y="262" class="lbl" style="fill:#0e7490">过滤发生在 D 侧</text>
       <text x="50" y="282" class="lbl-n">local_block_ids → remote_block_ids</text>
       <text x="50" y="300" class="lbl-n">拼 (src, dst, length)，只读自己缺的块</text>
       <text x="50" y="318" class="lbl-n">P 侧不推数据，只回元数据 + DONE_RECVING</text>
@@ -2646,15 +2646,15 @@ p.small{margin:10px 0 0}
       <text x="326" y="318" class="lbl-n">做请求完成回收</text>
 
       <rect x="36" y="360" width="530" height="62" rx="1" class="n-gr"/>
-      <text x="50" y="382" class="lbl" style="fill:#a9f7dd">优点：P 侧完全不参与数据面决策</text>
+      <text x="50" y="382" class="lbl" style="fill:#059669">优点：P 侧完全不参与数据面决策</text>
       <text x="50" y="400" class="lbl-n">D 侧最清楚自己缺哪一块，传输量天然最小；实现简单、解耦彻底</text>
       <rect x="36" y="436" width="530" height="62" rx="1" class="n-ro"/>
-      <text x="50" y="458" class="lbl" style="fill:#ffc2cf">代价：D 侧承担地址计算与失败重试</text>
+      <text x="50" y="458" class="lbl" style="fill:#be123c">代价：D 侧承担地址计算与失败重试</text>
       <text x="50" y="476" class="lbl-n">跨节点元数据交换多一次 RTT；P 侧无法做增量 / 分片级优化</text>
 
       <!-- PUSH -->
-      <rect x="608" y="16" width="576" height="500" rx="3" class="plane" style="stroke:rgba(255,180,84,.22)"/>
-      <text x="626" y="44" class="ttl" style="fill:#ffd39a">layerwise P2P · PUSH</text>
+      <rect x="608" y="16" width="576" height="500" rx="3" class="plane" style="stroke:rgba(217,119,6,.22)"/>
+      <text x="626" y="44" class="ttl" style="fill:#b45309">layerwise P2P · PUSH</text>
       <text x="626" y="62" class="lbl-n">P 侧按层推（mooncake_layerwise_connector.py）</text>
 
       <rect x="628" y="86" width="160" height="48" rx="1" class="n n-am"/>
@@ -2668,14 +2668,14 @@ p.small{margin:10px 0 0}
       <text x="1096" y="122" text-anchor="middle" class="lbl-n">按层消费</text>
 
       <path d="M788 110 L828 110" class="flow mk-a"/>
-      <text x="796" y="102" class="mono-t" style="font-size:9px">①</text>
+      <text x="796" y="102" class="mono-t" style="font-size:.688rem">①</text>
       <path d="M988 110 L1028 110" class="flow mk-a"/>
       <text x="930" y="170" text-anchor="middle" class="mono-t">② batch_transfer_sync_write</text>
       <path d="M1028 126 L988 126" class="wire mk-d" stroke-dasharray="4 4"/>
-      <text x="1008" y="196" text-anchor="middle" class="mono-t" style="font-size:9px">DONE_SENDING</text>
+      <text x="1008" y="196" text-anchor="middle" class="mono-t" style="font-size:.688rem">DONE_SENDING</text>
 
       <rect x="628" y="240" width="260" height="96" rx="1" class="n-3"/>
-      <text x="642" y="262" class="lbl" style="fill:#ffd39a">过滤发生在 P 侧</text>
+      <text x="642" y="262" class="lbl" style="fill:#b45309">过滤发生在 P 侧</text>
       <text x="642" y="282" class="lbl-n">CP 分片：每个 P 的 CP rank 只发自己那份</text>
       <text x="642" y="300" class="lbl-n">增量：to_trans_idx / already_send_blocks</text>
       <text x="642" y="318" class="lbl-n">TP head 分片：按 head 分给对应 D rank</text>
@@ -2687,10 +2687,10 @@ p.small{margin:10px 0 0}
       <text x="918" y="318" class="lbl-n">减少“最后一层算完才传”的尾部等待</text>
 
       <rect x="628" y="360" width="536" height="62" rx="1" class="n-am"/>
-      <text x="642" y="382" class="lbl" style="fill:#ffd39a">代价：并行假设变多</text>
+      <text x="642" y="382" class="lbl" style="fill:#b45309">代价：并行假设变多</text>
       <text x="642" y="400" class="lbl-n">buffer 复用、层序、错误收敛、两端并行拓扑一致性，都必须对齐</text>
       <rect x="628" y="436" width="536" height="62" rx="1" class="n-ro"/>
-      <text x="642" y="458" class="lbl" style="fill:#ffc2cf">故障表现更隐蔽</text>
+      <text x="642" y="458" class="lbl" style="fill:#be123c">故障表现更隐蔽</text>
       <text x="642" y="476" class="lbl-n">层序错 / buffer 被覆盖时，可能先输出乱码而非立即报错</text>
     </svg>
   </div>
@@ -2714,8 +2714,8 @@ p.small{margin:10px 0 0}
   <div class="fig-canvas">
     <svg viewBox="0 0 1200 700" role="img" aria-label="PD 分离 P2P 完整链路">
       <!-- phase 1 -->
-      <rect x="20" y="20" width="1160" height="130" rx="2" class="plane" style="stroke:rgba(91,140,255,.22)"/>
-      <text x="36" y="44" class="ph" style="fill:#a9c4ff">① 启动期 · 注册 buffer + 交换地址元数据（仅一次）</text>
+      <rect x="20" y="20" width="1160" height="130" rx="2" class="plane" style="stroke:rgba(37,99,235,.22)"/>
+      <text x="36" y="44" class="ph" style="fill:#1d4ed8">① 启动期 · 注册 buffer + 交换地址元数据（仅一次）</text>
       <rect x="36" y="58" width="210" height="54" rx="1" class="n n-2"/>
       <text x="141" y="80" text-anchor="middle" class="lbl">Prefill Worker</text>
       <text x="141" y="98" text-anchor="middle" class="lbl-n">register_kv_caches</text>
@@ -2738,8 +2738,8 @@ p.small{margin:10px 0 0}
       <text x="36" y="136" class="lbl-n">交换内容：kv_caches_base_addr、handshake_port、块布局；之后每请求复用，不再重新握手</text>
 
       <!-- request -->
-      <rect x="20" y="164" width="1160" height="110" rx="2" class="plane" style="stroke:rgba(47,227,165,.22)"/>
-      <text x="36" y="188" class="ph" style="fill:#7fe0c4">② 请求处理 · P 侧调度与前向</text>
+      <rect x="20" y="164" width="1160" height="110" rx="2" class="plane" style="stroke:rgba(5,150,105,.22)"/>
+      <text x="36" y="188" class="ph" style="fill:#047857">② 请求处理 · P 侧调度与前向</text>
       <rect x="36" y="202" width="200" height="56" rx="1" class="n n-gr"/>
       <text x="136" y="224" text-anchor="middle" class="lbl">Prefill Scheduler</text>
       <text x="136" y="242" text-anchor="middle" class="lbl-n">get_num_new_matched_tokens</text>
@@ -2761,8 +2761,8 @@ p.small{margin:10px 0 0}
       <path d="M956 230 L996 230" class="flow mk-g"/>
 
       <!-- push lane -->
-      <rect x="20" y="296" width="570" height="200" rx="2" class="plane" style="stroke:rgba(255,180,84,.25);fill:rgba(255,180,84,.03)"/>
-      <text x="36" y="320" class="ph" style="fill:#ffd39a">③-A PUSH 模式（layerwise）· P 主动写</text>
+      <rect x="20" y="296" width="570" height="200" rx="2" class="plane" style="stroke:rgba(217,119,6,.25);fill:rgba(217,119,6,.03)"/>
+      <text x="36" y="320" class="ph" style="fill:#b45309">③-A PUSH 模式（layerwise）· P 主动写</text>
       <rect x="36" y="334" width="160" height="54" rx="1" class="n n-am"/>
       <text x="116" y="356" text-anchor="middle" class="lbl">P 层线程</text>
       <text x="116" y="374" text-anchor="middle" class="lbl-n">等可写 buffer / event</text>
@@ -2780,8 +2780,8 @@ p.small{margin:10px 0 0}
       <text x="36" y="482" class="lbl-n">代价：buffer 复用、层序、错误收敛、两端并行拓扑必须一致</text>
 
       <!-- pull lane -->
-      <rect x="610" y="296" width="570" height="200" rx="2" class="plane" style="stroke:rgba(62,224,240,.25);fill:rgba(62,224,240,.03)"/>
-      <text x="626" y="320" class="ph" style="fill:#9ff4ff">③-B PULL 模式（非 layerwise）· D 主动读</text>
+      <rect x="610" y="296" width="570" height="200" rx="2" class="plane" style="stroke:rgba(8,145,178,.25);fill:rgba(8,145,178,.03)"/>
+      <text x="626" y="320" class="ph" style="fill:#0e7490">③-B PULL 模式（非 layerwise）· D 主动读</text>
       <rect x="626" y="334" width="150" height="54" rx="1" class="n n-acc"/>
       <text x="701" y="356" text-anchor="middle" class="lbl">D 侧首次请求</text>
       <text x="701" y="374" text-anchor="middle" class="lbl-n">GET_META_MSG</text>
@@ -2799,8 +2799,8 @@ p.small{margin:10px 0 0}
       <text x="626" y="482" class="lbl-n">代价：多一次元数据 RTT；D 侧承担地址计算与失败重试</text>
 
       <!-- decode -->
-      <rect x="20" y="520" width="1160" height="120" rx="2" class="plane" style="stroke:rgba(255,100,130,.2)"/>
-      <text x="36" y="544" class="ph" style="fill:#ff9aab">④ 解码生成 · D 侧消费</text>
+      <rect x="20" y="520" width="1160" height="120" rx="2" class="plane" style="stroke:rgba(225,29,72,.2)"/>
+      <text x="36" y="544" class="ph" style="fill:#be123c">④ 解码生成 · D 侧消费</text>
       <rect x="36" y="558" width="220" height="56" rx="1" class="n n-ro"/>
       <text x="146" y="580" text-anchor="middle" class="lbl">KV 写入本地 block pool</text>
       <text x="146" y="598" text-anchor="middle" class="lbl-n">get_finished → done_recving</text>
@@ -2844,8 +2844,8 @@ p.small{margin:10px 0 0}
       </g>
 
       <!-- phase 1 -->
-      <rect x="16" y="70" width="1150" height="168" rx="2" class="plane" style="stroke:rgba(47,227,165,.2);fill:rgba(47,227,165,.025)"/>
-      <text x="30" y="92" class="ph" style="fill:#7fe0c4">【落池 · Prefill 完成一段 KV】</text>
+      <rect x="16" y="70" width="1150" height="168" rx="2" class="plane" style="stroke:rgba(5,150,105,.2);fill:rgba(5,150,105,.025)"/>
+      <text x="30" y="92" class="ph" style="fill:#047857">【落池 · Prefill 完成一段 KV】</text>
       <path d="M106 108 H146 V128 H114" class="wire mk-g"/>
       <text x="154" y="122" class="lbl-n">① build_connector_meta → block hash 列表</text>
       <path d="M106 150 L326 150" class="flow mk-g"/>
@@ -2858,8 +2858,8 @@ p.small{margin:10px 0 0}
       <text x="334" y="240" class="lbl-n">⑤ put 结果（成功 / 失败码）</text>
 
       <!-- phase 2 -->
-      <rect x="16" y="252" width="1150" height="190" rx="2" class="plane" style="stroke:rgba(91,140,255,.2);fill:rgba(91,140,255,.025)"/>
-      <text x="30" y="274" class="ph" style="fill:#a9c4ff">【命中判定 · 新请求到达】</text>
+      <rect x="16" y="252" width="1150" height="190" rx="2" class="plane" style="stroke:rgba(37,99,235,.2);fill:rgba(37,99,235,.025)"/>
+      <text x="30" y="274" class="ph" style="fill:#1d4ed8">【命中判定 · 新请求到达】</text>
       <path d="M1051 288 H1091 V308 H1059" class="wire mk-b"/>
       <text x="960" y="302" class="lbl-n">① get_num_new_matched_tokens(request, n)</text>
       <path d="M1051 330 L546 330" class="flow mk-b"/>
@@ -2873,7 +2873,7 @@ p.small{margin:10px 0 0}
 
       <!-- phase 3 -->
       <rect x="16" y="456" width="1150" height="176" rx="2" class="plane" style="stroke:rgba(169,139,250,.2);fill:rgba(169,139,250,.025)"/>
-      <text x="30" y="478" class="ph" style="fill:#cbb8ff">【回读 · Decode 加载】</text>
+      <text x="30" y="478" class="ph" style="fill:#6d28d9">【回读 · Decode 加载】</text>
       <path d="M1051 492 H1091 V512 H1059" class="wire mk-v"/>
       <text x="880" y="506" class="lbl-n">① start_load_kv(metadata) → 待加载 block 列表</text>
       <path d="M1051 534 L786 534" class="flow mk-v"/>
@@ -2909,7 +2909,7 @@ p.small{margin:10px 0 0}
     <svg viewBox="0 0 1200 580" role="img" aria-label="Mooncake 部署拓扑">
       <!-- master -->
       <rect x="450" y="24" width="300" height="66" rx="2" class="n n-acc"/>
-      <text x="600" y="50" text-anchor="middle" class="lbl" style="fill:#9ff4ff">Mooncake Master</text>
+      <text x="600" y="50" text-anchor="middle" class="lbl" style="fill:#0e7490">Mooncake Master</text>
       <text x="600" y="70" text-anchor="middle" class="mono-t">--rpc_port = 50051</text>
       <path d="M600 90 L600 110" class="wire mk-d"/>
       <rect x="430" y="110" width="340" height="52" rx="1" class="n-3"/>
@@ -2917,8 +2917,8 @@ p.small{margin:10px 0 0}
       <text x="600" y="150" text-anchor="middle" class="lbl-n">服务发现 + 租约 + 配额</text>
 
       <!-- P node -->
-      <rect x="60" y="210" width="440" height="300" rx="3" class="plane" style="stroke:rgba(47,227,165,.24)"/>
-      <text x="80" y="236" class="ph" style="fill:#7fe0c4">P NODE · KV PRODUCER</text>
+      <rect x="60" y="210" width="440" height="300" rx="3" class="plane" style="stroke:rgba(5,150,105,.24)"/>
+      <text x="80" y="236" class="ph" style="fill:#047857">P NODE · KV PRODUCER</text>
       <rect x="80" y="248" width="400" height="56" rx="1" class="n n-gr"/>
       <text x="280" y="270" text-anchor="middle" class="lbl">vLLM-Ascend · Prefill</text>
       <text x="280" y="288" text-anchor="middle" class="lbl-n">kv_connector=MooncakeConnectorV1 · kv_role=kv_producer</text>
@@ -2935,8 +2935,8 @@ p.small{margin:10px 0 0}
       <text x="96" y="478" class="lbl-n">protocol=ascend · device_name=npu · use_ascend_direct=true</text>
 
       <!-- D node -->
-      <rect x="700" y="210" width="440" height="300" rx="3" class="plane" style="stroke:rgba(255,180,84,.24)"/>
-      <text x="720" y="236" class="ph" style="fill:#ffd39a">D NODE · KV CONSUMER</text>
+      <rect x="700" y="210" width="440" height="300" rx="3" class="plane" style="stroke:rgba(217,119,6,.24)"/>
+      <text x="720" y="236" class="ph" style="fill:#b45309">D NODE · KV CONSUMER</text>
       <rect x="720" y="248" width="400" height="56" rx="1" class="n n-am"/>
       <text x="920" y="270" text-anchor="middle" class="lbl">vLLM-Ascend · Decode</text>
       <text x="920" y="288" text-anchor="middle" class="lbl-n">kv_connector=MooncakeConnectorV1 · kv_role=kv_consumer</text>
@@ -2958,7 +2958,7 @@ p.small{margin:10px 0 0}
       <path d="M920 210 L680 162" class="wire mk-d" stroke-dasharray="4 4"/>
       <text x="790" y="186" class="lbl-n">注册 / 心跳</text>
       <path d="M500 300 L700 300" class="flow mk-cy" stroke-width="2"/>
-      <text x="600" y="292" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">KV 传输 · RoCE / HCCS / ADXL</text>
+      <text x="600" y="292" text-anchor="middle" class="mono-t" style="fill:#0e7490">KV 传输 · RoCE / HCCS / ADXL</text>
       <text x="600" y="322" text-anchor="middle" class="lbl-n">P 写或 D 拉，取决于 connector 模式</text>
 
       <rect x="60" y="530" width="1080" height="36" rx="1" class="n-3"/>
@@ -3062,19 +3062,19 @@ mooncake_master --rpc_port=50051 &#92;
   <div class="fig-canvas">
     <svg viewBox="0 0 1100 420" role="img" aria-label="HCCS 与 RoCE 配置错误">
       <!-- wrong -->
-      <rect x="16" y="16" width="520" height="356" rx="3" class="plane" style="stroke:rgba(255,100,130,.22)"/>
-      <text x="34" y="44" class="ttl" style="fill:#ffc2cf">错误配置 · 走 HCCS</text>
+      <rect x="16" y="16" width="520" height="356" rx="3" class="plane" style="stroke:rgba(225,29,72,.22)"/>
+      <text x="34" y="44" class="ttl" style="fill:#be123c">错误配置 · 走 HCCS</text>
       <rect x="40" y="80" width="150" height="64" rx="2" class="n n-2"/>
       <text x="115" y="106" text-anchor="middle" class="lbl">P 节点</text>
       <text x="115" y="126" text-anchor="middle" class="lbl-n">NPU HBM</text>
       <rect x="330" y="80" width="170" height="64" rx="2" class="n n-3"/>
       <text x="415" y="106" text-anchor="middle" class="lbl">远端 host 内存</text>
       <text x="415" y="126" text-anchor="middle" class="lbl-n">HCCS 无法直达</text>
-      <path d="M190 112 L330 112" class="wire" stroke="#ff6482" stroke-width="1.6" stroke-dasharray="5 4"/>
-      <path d="M238 96 L282 128 M282 96 L238 128" stroke="#ff6482" stroke-width="2"/>
-      <text x="260" y="150" text-anchor="middle" class="mono-t" style="fill:#ff9aab">✗ 路径不可达</text>
+      <path d="M190 112 L330 112" class="wire" stroke="#e11d48" stroke-width="1.6" stroke-dasharray="5 4"/>
+      <path d="M238 96 L282 128 M282 96 L238 128" stroke="#e11d48" stroke-width="2"/>
+      <text x="260" y="150" text-anchor="middle" class="mono-t" style="fill:#be123c">✗ 路径不可达</text>
       <rect x="40" y="190" width="460" height="68" rx="1" class="n-ro"/>
-      <text x="270" y="214" text-anchor="middle" class="lbl" style="fill:#ffc2cf">Transfer slice failed with status: 503900</text>
+      <text x="270" y="214" text-anchor="middle" class="lbl" style="fill:#be123c">Transfer slice failed with status: 503900</text>
       <text x="270" y="234" text-anchor="middle" class="lbl-n">远端为 host 内存时只能用 RoCE 传输</text>
       <text x="270" y="250" text-anchor="middle" class="lbl-n">配置成 HCCS 模式即报此错</text>
       <text x="40" y="300" class="lbl-n">典型触发：k8s PD 拉起 GLM5.1 模型，</text>
@@ -3082,8 +3082,8 @@ mooncake_master --rpc_port=50051 &#92;
       <text x="40" y="340" class="lbl-n">但 HCCL 仍按节点内 HCCS 选路。</text>
 
       <!-- right -->
-      <rect x="564" y="16" width="520" height="356" rx="3" class="plane" style="stroke:rgba(47,227,165,.24)"/>
-      <text x="582" y="44" class="ttl" style="fill:#a9f7dd">修复 · 开启跨节点 RoCE</text>
+      <rect x="564" y="16" width="520" height="356" rx="3" class="plane" style="stroke:rgba(5,150,105,.24)"/>
+      <text x="582" y="44" class="ttl" style="fill:#059669">修复 · 开启跨节点 RoCE</text>
       <rect x="588" y="80" width="150" height="64" rx="2" class="n n-2"/>
       <text x="663" y="106" text-anchor="middle" class="lbl">P 节点</text>
       <text x="663" y="126" text-anchor="middle" class="lbl-n">NPU HBM</text>
@@ -3091,9 +3091,9 @@ mooncake_master --rpc_port=50051 &#92;
       <text x="956" y="106" text-anchor="middle" class="lbl">远端 host 内存</text>
       <text x="956" y="126" text-anchor="middle" class="lbl-n">RoCE 可达</text>
       <path d="M738 112 L866 112" class="flow mk-g" stroke-width="1.8"/>
-      <text x="802" y="104" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">RoCE</text>
+      <text x="802" y="104" text-anchor="middle" class="mono-t" style="fill:#047857">RoCE</text>
       <rect x="588" y="180" width="458" height="56" rx="1" class="n-gr"/>
-      <text x="817" y="204" text-anchor="middle" class="mono-t" style="fill:#a9f7dd">export HCCL_INTRA_ROCE_ENABLE=1</text>
+      <text x="817" y="204" text-anchor="middle" class="mono-t" style="fill:#059669">export HCCL_INTRA_ROCE_ENABLE=1</text>
       <text x="817" y="222" text-anchor="middle" class="lbl-n">开启跨节点 RoCE 模式</text>
       <text x="588" y="270" class="lbl">A2 (ROCE)：ROCE=1 / PCIE=0</text>
       <text x="588" y="292" class="lbl">A3：FABRIC_MEM=1（HCCS）+ ROCE=1（RoCE）</text>
@@ -3109,8 +3109,8 @@ mooncake_master --rpc_port=50051 &#92;
   <div class="fig-bar"><span class="dot"></span>FIG. 26 · kv 传输端口冲突（issue #4244）</div>
   <div class="fig-canvas">
     <svg viewBox="0 0 1100 420" role="img" aria-label="PP 并行端口冲突">
-      <rect x="16" y="16" width="520" height="356" rx="3" class="plane" style="stroke:rgba(255,180,84,.22)"/>
-      <text x="34" y="44" class="ttl" style="fill:#ffd39a">P 节点 · DP=2 × PP=2</text>
+      <rect x="16" y="16" width="520" height="356" rx="3" class="plane" style="stroke:rgba(217,119,6,.22)"/>
+      <text x="34" y="44" class="ttl" style="fill:#b45309">P 节点 · DP=2 × PP=2</text>
       <g>
         <rect x="40" y="72" width="210" height="80" rx="2" class="n n-2"/>
         <text x="145" y="96" text-anchor="middle" class="lbl">DP rank 0 · PP rank 0</text>
@@ -3118,7 +3118,7 @@ mooncake_master --rpc_port=50051 &#92;
         <text x="145" y="136" text-anchor="middle" class="lbl-n">正常监听</text>
         <rect x="270" y="72" width="240" height="80" rx="2" class="n n-ro"/>
         <text x="390" y="96" text-anchor="middle" class="lbl">DP rank 0 · PP rank 1</text>
-        <text x="390" y="118" text-anchor="middle" class="mono-t" style="fill:#ff9aab">kv_port = 31100（重复）</text>
+        <text x="390" y="118" text-anchor="middle" class="mono-t" style="fill:#be123c">kv_port = 31100（重复）</text>
         <text x="390" y="136" text-anchor="middle" class="lbl-n">bind 失败 / 连到错误 rank</text>
       </g>
       <g>
@@ -3130,11 +3130,11 @@ mooncake_master --rpc_port=50051 &#92;
         <text x="390" y="218" text-anchor="middle" class="mono-t">kv_port = 31101</text>
       </g>
       <rect x="40" y="282" width="470" height="64" rx="1" class="n-am"/>
-      <text x="275" y="305" text-anchor="middle" class="lbl" style="fill:#ffd39a">根因：端口分配只按 DP 维度取偏移</text>
+      <text x="275" y="305" text-anchor="middle" class="lbl" style="fill:#b45309">根因：端口分配只按 DP 维度取偏移</text>
       <text x="275" y="325" text-anchor="middle" class="lbl-n">同一 DP 组内的多个 PP rank 落在同一端口，建连相互覆盖</text>
 
-      <rect x="564" y="16" width="520" height="356" rx="3" class="plane" style="stroke:rgba(62,224,240,.2)"/>
-      <text x="582" y="44" class="ttl" style="fill:#9ff4ff">排查与规避</text>
+      <rect x="564" y="16" width="520" height="356" rx="3" class="plane" style="stroke:rgba(8,145,178,.2)"/>
+      <text x="582" y="44" class="ttl" style="fill:#0e7490">排查与规避</text>
       <text x="582" y="80" class="mono-t">1 · 确认并行维度</text>
       <text x="598" y="100" class="lbl">TP / DP / PP / CP 是否全部参与 rank → 端口映射</text>
       <text x="582" y="132" class="mono-t">2 · 对齐各 rank 的 kv_port</text>
@@ -3145,7 +3145,7 @@ mooncake_master --rpc_port=50051 &#92;
       <text x="582" y="256" class="mono-t">4 · 版本与 issue</text>
       <text x="598" y="276" class="lbl">对照 vllm-ascend 主线是否已合入 PP 端口修复</text>
       <rect x="582" y="300" width="480" height="48" rx="1" class="n-3"/>
-      <text x="596" y="320" class="mono-t" style="fill:#8fdcea">github.com/vllm-project/vllm-ascend/issues/4244</text>
+      <text x="596" y="320" class="mono-t" style="fill:#0e7490">github.com/vllm-project/vllm-ascend/issues/4244</text>
       <text x="596" y="338" class="lbl-n">同类问题会以“偶发建连失败 / 请求挂起”表现，不一定报端口错误</text>
     </svg>
   </div>
@@ -3164,8 +3164,8 @@ mooncake_master --rpc_port=50051 &#92;
   <div class="fig-canvas">
     <svg viewBox="0 0 1200 620" role="img" aria-label="GLM SFA 传输组与 scale 问题">
       <!-- panel 1 -->
-      <rect x="16" y="16" width="560" height="330" rx="3" class="plane" style="stroke:rgba(255,100,130,.22)"/>
-      <text x="34" y="44" class="ttl" style="fill:#ffc2cf">第一层：组索引对不上</text>
+      <rect x="16" y="16" width="560" height="330" rx="3" class="plane" style="stroke:rgba(225,29,72,.22)"/>
+      <text x="34" y="44" class="ttl" style="fill:#be123c">第一层：组索引对不上</text>
 
       <rect x="36" y="64" width="220" height="76" rx="1" class="n n-2"/>
       <text x="146" y="86" text-anchor="middle" class="lbl">vLLM 侧</text>
@@ -3178,65 +3178,65 @@ mooncake_master --rpc_port=50051 &#92;
       <rect x="296" y="64" width="256" height="76" rx="1" class="n n-am"/>
       <text x="424" y="86" text-anchor="middle" class="lbl">vllm-ascend 侧</text>
       <text x="424" y="104" text-anchor="middle" class="lbl-n">_build_kv_group2layeridx</text>
-      <text x="424" y="124" text-anchor="middle" class="mono-t" style="fill:#ffd39a">按 spec 拆成 2 个 transfer groups</text>
+      <text x="424" y="124" text-anchor="middle" class="mono-t" style="fill:#b45309">按 spec 拆成 2 个 transfer groups</text>
 
       <rect x="36" y="164" width="220" height="70" rx="1" class="n-gr"/>
-      <text x="146" y="186" text-anchor="middle" class="lbl" style="fill:#a9f7dd">group_idx = 0 · SFA</text>
+      <text x="146" y="186" text-anchor="middle" class="lbl" style="fill:#059669">group_idx = 0 · SFA</text>
       <text x="146" y="206" text-anchor="middle" class="lbl-n">AscendSFAIndexerCacheSpec</text>
-      <text x="146" y="224" text-anchor="middle" class="mono-t" style="fill:#ffd39a">scale = 8</text>
+      <text x="146" y="224" text-anchor="middle" class="mono-t" style="fill:#b45309">scale = 8</text>
       <rect x="296" y="164" width="256" height="70" rx="1" class="n-gr"/>
-      <text x="424" y="186" text-anchor="middle" class="lbl" style="fill:#a9f7dd">group_idx = 1 · MLA</text>
+      <text x="424" y="186" text-anchor="middle" class="lbl" style="fill:#059669">group_idx = 1 · MLA</text>
       <text x="424" y="206" text-anchor="middle" class="lbl-n">AscendMLAAttentionSpec</text>
       <text x="424" y="224" text-anchor="middle" class="mono-t">scale = 1</text>
 
       <rect x="36" y="254" width="516" height="34" rx="1" class="n-ro"/>
-      <text x="294" y="276" text-anchor="middle" class="mono-t" style="fill:#ffc2cf">remote_block_ids = [[1, 2, …, 26]]  ← 只有 1 组</text>
+      <text x="294" y="276" text-anchor="middle" class="mono-t" style="fill:#be123c">remote_block_ids = [[1, 2, …, 26]]  ← 只有 1 组</text>
       <path d="M424 234 L424 254" class="flow mk-r"/>
       <text x="434" y="248" class="lbl-n">D 侧遍历到 group_idx=1 → [1] 越界</text>
-      <text x="36" y="312" class="mono-t" style="fill:#ff9aab">IndexError: list index out of range</text>
+      <text x="36" y="312" class="mono-t" style="fill:#be123c">IndexError: list index out of range</text>
       <text x="36" y="332" class="lbl-n">实验：v0.23.0 无此问题；v0.26 新增 indexer spec 后出现</text>
 
       <!-- panel 2 -->
-      <rect x="600" y="16" width="584" height="330" rx="3" class="plane" style="stroke:rgba(255,180,84,.22)"/>
-      <text x="618" y="44" class="ttl" style="fill:#ffd39a">第二层：同组不同 scale 共用一个物理槽</text>
+      <rect x="600" y="16" width="584" height="330" rx="3" class="plane" style="stroke:rgba(217,119,6,.22)"/>
+      <text x="618" y="44" class="ttl" style="fill:#b45309">第二层：同组不同 scale 共用一个物理槽</text>
       <text x="618" y="68" class="lbl-n">逻辑组索引修好之后，地址换算仍会串</text>
 
       <rect x="618" y="86" width="180" height="62" rx="1" class="n n-2"/>
       <text x="708" y="108" text-anchor="middle" class="lbl">同一 Transformer 层</text>
       <text x="708" y="128" text-anchor="middle" class="lbl-n">SFA(scale=8) + MLA(scale=1)</text>
       <rect x="822" y="86" width="200" height="62" rx="1" class="n n-ro"/>
-      <text x="922" y="108" text-anchor="middle" class="lbl" style="fill:#ffc2cf">共享一个物理 metadata 槽</text>
+      <text x="922" y="108" text-anchor="middle" class="lbl" style="fill:#be123c">共享一个物理 metadata 槽</text>
       <text x="922" y="128" text-anchor="middle" class="lbl-n">谁写谁读未按 spec 隔离</text>
       <path d="M798 117 L822 117" class="flow mk-r"/>
 
       <rect x="618" y="174" width="548" height="60" rx="1" class="n-3"/>
       <text x="634" y="196" class="mono-t">MLA 取到 SFA 的 scale = 8</text>
-      <text x="634" y="216" class="mono-t" style="fill:#ff9aab">block_id 26 → 26 × 8 = 208</text>
+      <text x="634" y="216" class="mono-t" style="fill:#be123c">block_id 26 → 26 × 8 = 208</text>
       <path d="M634 234 L634 254" class="wire mk-d"/>
       <rect x="618" y="254" width="548" height="34" rx="1" class="n-ro"/>
-      <text x="892" y="276" text-anchor="middle" class="lbl" style="fill:#ffc2cf">生成未注册的 Mooncake / HCCL 地址</text>
-      <text x="618" y="312" class="mono-t" style="fill:#ff9aab">HCCL E19999 Inner Error / HcclBatchGet 失败 → 输出乱码</text>
+      <text x="892" y="276" text-anchor="middle" class="lbl" style="fill:#be123c">生成未注册的 Mooncake / HCCL 地址</text>
+      <text x="618" y="312" class="mono-t" style="fill:#be123c">HCCL E19999 Inner Error / HcclBatchGet 失败 → 输出乱码</text>
       <text x="618" y="332" class="lbl-n">前几个请求可能正常：低 / 对齐的块 ID 仍落在已注册区内</text>
 
       <!-- bottom timeline -->
-      <rect x="16" y="368" width="1168" height="212" rx="3" class="plane" style="stroke:rgba(62,224,240,.2)"/>
+      <rect x="16" y="368" width="1168" height="212" rx="3" class="plane" style="stroke:rgba(8,145,178,.2)"/>
       <text x="34" y="396" class="ttl">现场时间线（v0.26.0rc + PR #13968 · GLM-5.2 PD 分离）</text>
       <g>
         <line x1="60" y1="470" x2="1140" y2="470" stroke="rgba(120,170,205,.3)" stroke-width="1.2"/>
-        <circle cx="110" cy="470" r="6" fill="#2fe3a5"/>
-        <text x="110" y="452" text-anchor="middle" class="mono-t" style="fill:#7fe0c4">T+0</text>
+        <circle cx="110" cy="470" r="6" fill="#059669"/>
+        <text x="110" y="452" text-anchor="middle" class="mono-t" style="fill:#047857">T+0</text>
         <text x="110" y="494" text-anchor="middle" class="lbl-n">服务拉起</text>
         <text x="110" y="512" text-anchor="middle" class="lbl-n">输出正常</text>
-        <circle cx="420" cy="470" r="6" fill="#ffb454"/>
-        <text x="420" y="452" text-anchor="middle" class="mono-t" style="fill:#ffd39a">T+~21 min</text>
+        <circle cx="420" cy="470" r="6" fill="#d97706"/>
+        <text x="420" y="452" text-anchor="middle" class="mono-t" style="fill:#b45309">T+~21 min</text>
         <text x="420" y="494" text-anchor="middle" class="lbl-n">20k–40k 压测</text>
         <text x="420" y="512" text-anchor="middle" class="lbl-n">P→D 传输开始失败</text>
-        <circle cx="760" cy="470" r="6" fill="#ff6482"/>
-        <text x="760" y="452" text-anchor="middle" class="mono-t" style="fill:#ff9aab">持续</text>
+        <circle cx="760" cy="470" r="6" fill="#e11d48"/>
+        <text x="760" y="452" text-anchor="middle" class="mono-t" style="fill:#be123c">持续</text>
         <text x="760" y="494" text-anchor="middle" class="lbl-n">HCCL E19999</text>
         <text x="760" y="512" text-anchor="middle" class="lbl-n">HcclBatchGet 失败</text>
-        <circle cx="1060" cy="470" r="6" fill="#a98bfa"/>
-        <text x="1060" y="452" text-anchor="middle" class="mono-t" style="fill:#cbb8ff">之后</text>
+        <circle cx="1060" cy="470" r="6" fill="#7c3aed"/>
+        <text x="1060" y="452" text-anchor="middle" class="mono-t" style="fill:#6d28d9">之后</text>
         <text x="1060" y="494" text-anchor="middle" class="lbl-n">所有请求输出乱码</text>
         <text x="1060" y="512" text-anchor="middle" class="lbl-n">KV 已损坏 / 错位</text>
       </g>
@@ -3281,12 +3281,12 @@ mooncake_master --rpc_port=50051 &#92;
   <div class="fig-canvas">
     <svg viewBox="0 0 1180 470" role="img" aria-label="GVA 与 key 对象寻址对比">
       <!-- GVA -->
-      <rect x="16" y="16" width="552" height="424" rx="3" class="plane" style="stroke:rgba(47,227,165,.24)"/>
-      <text x="34" y="44" class="ttl" style="fill:#a9f7dd">Memcache · GVA 直接寻址</text>
+      <rect x="16" y="16" width="552" height="424" rx="3" class="plane" style="stroke:rgba(5,150,105,.24)"/>
+      <text x="34" y="44" class="ttl" style="fill:#059669">Memcache · GVA 直接寻址</text>
       <text x="34" y="64" class="lbl-n">所有 rank 的 HBM 拼进一段连续全局虚址</text>
 
       <rect x="34" y="84" width="516" height="52" rx="1" class="n-gr"/>
-      <text x="292" y="106" text-anchor="middle" class="mono-t" style="fill:#a9f7dd">Global Virtual Address Space</text>
+      <text x="292" y="106" text-anchor="middle" class="mono-t" style="fill:#059669">Global Virtual Address Space</text>
       <text x="292" y="124" text-anchor="middle" class="lbl-n">0x0000 … 0x1FFF_FFFF_FFFF</text>
 
       <g>
@@ -3301,29 +3301,29 @@ mooncake_master --rpc_port=50051 &#92;
       </g>
       <path d="M34 222 L550 222" class="dashed"/>
 
-      <rect x="34" y="242" width="516" height="64" rx="1" class="n-3" style="fill:rgba(3,8,14,.7)"/>
-      <text x="48" y="264" class="mono-t" style="fill:#7fe0c4">remote_addr = base + per_rank_size × rank_id + offset</text>
+      <rect x="34" y="242" width="516" height="64" rx="1" class="n-3" style="fill:rgba(100,116,139,.08)"/>
+      <text x="48" y="264" class="mono-t" style="fill:#047857">remote_addr = base + per_rank_size × rank_id + offset</text>
       <text x="48" y="286" class="lbl-n">地址即对象：免 key 解析、免元数据查询、OneCopy 直访</text>
 
       <rect x="34" y="322" width="248" height="96" rx="1" class="n-gr"/>
-      <text x="158" y="344" text-anchor="middle" class="lbl" style="fill:#a9f7dd">收益</text>
+      <text x="158" y="344" text-anchor="middle" class="lbl" style="fill:#059669">收益</text>
       <text x="158" y="366" text-anchor="middle" class="lbl-n">延迟最低</text>
       <text x="158" y="384" text-anchor="middle" class="lbl-n">实现简单、路径短</text>
       <text x="158" y="402" text-anchor="middle" class="lbl-n">适合单集群极致延迟</text>
 
       <rect x="300" y="322" width="250" height="96" rx="1" class="n-ro"/>
-      <text x="425" y="344" text-anchor="middle" class="lbl" style="fill:#ffc2cf">代价</text>
+      <text x="425" y="344" text-anchor="middle" class="lbl" style="fill:#be123c">代价</text>
       <text x="425" y="366" text-anchor="middle" class="lbl-n">固定段 8TB：A2 128 机 / A3 8 机</text>
       <text x="425" y="384" text-anchor="middle" class="lbl-n">扩容量只能换 DRAM 段（80TB）</text>
       <text x="425" y="402" text-anchor="middle" class="lbl-n">规模上限换极致延迟</text>
 
       <!-- right -->
-      <rect x="600" y="16" width="564" height="424" rx="3" class="plane" style="stroke:rgba(62,224,240,.24)"/>
-      <text x="618" y="44" class="ttl" style="fill:#9ff4ff">Mooncake / 元戎 · key → 对象间接寻址</text>
+      <rect x="600" y="16" width="564" height="424" rx="3" class="plane" style="stroke:rgba(8,145,178,.24)"/>
+      <text x="618" y="44" class="ttl" style="fill:#0e7490">Mooncake / 元戎 · key → 对象间接寻址</text>
       <text x="618" y="64" class="lbl-n">按 key 查元数据，拿 slice / blob 再点对点传</text>
 
       <rect x="618" y="88" width="140" height="52" rx="1" class="n n-acc"/>
-      <text x="688" y="110" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">key</text>
+      <text x="688" y="110" text-anchor="middle" class="mono-t" style="fill:#0e7490">key</text>
       <text x="688" y="128" text-anchor="middle" class="lbl-n">前缀块哈希</text>
       <path d="M758 114 L802 114" class="flow mk-cy"/>
       <rect x="804" y="82" width="180" height="64" rx="1" class="n n-vi"/>
@@ -3344,12 +3344,12 @@ mooncake_master --rpc_port=50051 &#92;
       <text x="632" y="308" class="lbl-n">容量随段数 / 节点数线性扩展</text>
 
       <rect x="618" y="336" width="248" height="82" rx="1" class="n-gr"/>
-      <text x="742" y="358" text-anchor="middle" class="lbl" style="fill:#a9f7dd">收益</text>
+      <text x="742" y="358" text-anchor="middle" class="lbl" style="fill:#059669">收益</text>
       <text x="742" y="380" text-anchor="middle" class="lbl-n">无硬上限 · 跨厂商</text>
       <text x="742" y="398" text-anchor="middle" class="lbl-n">缓存可分层到 DRAM / SSD</text>
 
       <rect x="880" y="336" width="270" height="82" rx="1" class="n-am"/>
-      <text x="1015" y="358" text-anchor="middle" class="lbl" style="fill:#ffd39a">代价</text>
+      <text x="1015" y="358" text-anchor="middle" class="lbl" style="fill:#b45309">代价</text>
       <text x="1015" y="380" text-anchor="middle" class="lbl-n">多一次元数据解析</text>
       <text x="1015" y="398" text-anchor="middle" class="lbl-n">连接资源随节点数增长（Mooncake）</text>
     </svg>
@@ -3459,7 +3459,7 @@ mooncake_master --rpc_port=50051 &#92;
       <span class="chip cy">Conductor · 缓存感知调度</span>
     </div>
   </div>
-  <div style="height:1px;background:linear-gradient(90deg,rgba(62,224,240,.5),rgba(62,224,240,.08));margin:16px 0 0"></div>
+  <div style="height:1px;background:linear-gradient(90deg,rgba(8,145,178,.5),rgba(8,145,178,.08));margin:16px 0 0"></div>
   <p class="small" style="margin:12px 0 0">下面每张卡片中的链路，均按“调度/推理层 → 缓存/传输层”的真实组合顺序绘制；颜色表示与 Mooncake 的关系强度。</p>
 </div>
 
@@ -3625,13 +3625,13 @@ mooncake_master --rpc_port=50051 &#92;
   </div>
   <div class="sec-body">
 <div class="compare">
-  <div class="cmp reveal" style="border-color:rgba(255,180,84,.28)">
+  <div class="cmp reveal" style="border-color:rgba(217,119,6,.28)">
     <div class="top"><b>Memcache</b><span class="chip am">快 · 简 · 昇腾</span></div>
     <p>GVA 直访、设备直发、免 key 解析；一个控制面 + 每节点常驻代理，部署最轻。</p>
     <p class="small">赢在极致延迟与轻量，受限于固定 8TB 段（A2 128 机 / A3 8 机）与闭源传输核。</p>
     <div class="verdict">单集群、要极致延迟 → 选它</div>
   </div>
-  <div class="cmp reveal" style="border-color:rgba(62,224,240,.28)">
+  <div class="cmp reveal" style="border-color:rgba(8,145,178,.28)">
     <div class="top"><b>Mooncake</b><span class="chip cy">大 · 广 · 中立</span></div>
     <p>完整 PD 解耦 + Store + TE + Conductor；多厂商、SGLang 原生、开源可改可再发布。</p>
     <p class="small">赢在规模化、生态与论文背书；代价是组件多、部署重、连接资源随节点数增长。</p>
@@ -3648,7 +3648,7 @@ mooncake_master --rpc_port=50051 &#92;
 <div class="panel reveal" style="margin-top:22px">
   <div style="display:grid;grid-template-columns:1fr;gap:18px" class="vision">
     <div>
-      <div class="eyebrow" style="font-size:9.5px"><span class="idx">VISION</span> 组合而非二选一</div>
+      <div class="eyebrow" style="font-size:.656rem"><span class="idx">VISION</span> 组合而非二选一</div>
       <p style="font-size:17px;line-height:1.8;margin:12px 0 0;color:var(--ink)">
         “<b>Memcache 近端 + Mooncake / 元戎远端</b>”：近端用 GVA 直访吃极致延迟，
         远端用分布式池化承接容量与跨集群复用。
@@ -3658,13 +3658,13 @@ mooncake_master --rpc_port=50051 &#92;
     <div style="min-width:280px">
       <svg viewBox="0 0 340 190" width="100%" style="max-width:540px;display:block;margin:0 auto" role="img" aria-label="近端与远端组合愿景">
         <rect x="10" y="60" width="90" height="70" rx="2" class="n n-am"/>
-        <text x="55" y="88" text-anchor="middle" class="mono-t" style="fill:#ffd39a">Memcache</text>
+        <text x="55" y="88" text-anchor="middle" class="mono-t" style="fill:#b45309">Memcache</text>
         <text x="55" y="108" text-anchor="middle" class="lbl-n">近端 · 单集群</text>
         <rect x="240" y="30" width="92" height="70" rx="2" class="n n-acc"/>
-        <text x="286" y="58" text-anchor="middle" class="mono-t" style="fill:#9ff4ff">Mooncake</text>
+        <text x="286" y="58" text-anchor="middle" class="mono-t" style="fill:#0e7490">Mooncake</text>
         <text x="286" y="78" text-anchor="middle" class="lbl-n">远端 · 跨集群</text>
         <rect x="240" y="112" width="92" height="62" rx="2" class="n n-vi"/>
-        <text x="286" y="138" text-anchor="middle" class="mono-t" style="fill:#cbb8ff">元戎</text>
+        <text x="286" y="138" text-anchor="middle" class="mono-t" style="fill:#6d28d9">元戎</text>
         <text x="286" y="158" text-anchor="middle" class="lbl-n">分层 / 持久化</text>
         <path d="M100 95 C170 95 180 70 240 65" class="flow mk-cy"/>
         <path d="M100 105 C170 110 180 140 240 142" class="flow mk-v"/>
